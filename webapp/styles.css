@@ -458,6 +458,8 @@ main.content { flex: 1; overflow-y: auto; height: 100%; }
   border-top: 1px solid var(--color-border); padding-top: 16px;
 }
 
+.pbud-note { margin: 6px 0 0; font-size: 12px; color: var(--color-text-muted); line-height: 1.5; }
+
 .ai-analysis-card { margin-bottom: 16px; border-color: var(--color-accent); }
 .ai-narrativa { margin: 0 0 10px; font-size: 13.5px; color: var(--color-text-body); line-height: 1.6; }
 

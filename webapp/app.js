@@ -14226,17 +14226,17 @@ function renderPbudTable() {
     const cur = r.currency || '';
     const amount = r.amount != null ? r.amount : r.amount_raw;
     let detail = escapeHtml(r.reason || '');
-    if (r.warn) detail += `<div class="footnote" style="color:var(--gold-700)">${escapeHtml(r.warn)}</div>`;
+    if (r.warn) detail += `<div class="pbud-note" style="color:var(--gold-700)">${escapeHtml(r.warn)}</div>`;
     if (r.result) {
       detail = r.result.status === 'sent'
-        ? `<span class="footnote">Propuesta enviada: Google la revisa antes de aplicarla (normalmente en menos de una hora).</span>`
+        ? `<span class="pbud-note">Propuesta enviada: Google la revisa antes de aplicarla (normalmente en menos de una hora).</span>`
         : `<span style="color:var(--danger)">${escapeHtml(r.result.message)}</span>`;
     }
     const pick = (r.action === 'create' || r.action === 'update') && !r.result
       ? `<input type="checkbox" data-pbud-pick="${r.idx}" ${r.selected ? 'checked' : ''} ${b.status === 'applying' ? 'disabled' : ''} />` : '';
     return `<tr>
       <td>${pick}</td>
-      <td>${escapeHtml(r.account_name || r.customer_id)}${r.account_name && r.account_name !== r.customer_id ? `<div class="footnote">${escapeHtml(r.customer_id)}</div>` : ''}</td>
+      <td>${escapeHtml(r.account_name || r.customer_id)}${r.account_name && r.account_name !== r.customer_id ? `<div class="pbud-note">${escapeHtml(r.customer_id)}</div>` : ''}</td>
       <td style="white-space:nowrap">${escapeHtml(r.month)}</td>
       <td style="text-align:right">${pbudMoney(r.current_limit, cur)}</td>
       <td style="text-align:right"><strong>${typeof amount === 'number' ? pbudMoney(amount, cur) : escapeHtml(String(amount))}</strong></td>
@@ -14245,7 +14245,7 @@ function renderPbudTable() {
     </tr>`;
   }).join('');
   return `
-    <div class="table-scroll sticky-head">
+    <div class="table-scroll sticky-head" style="min-height:0">
       <table>
         <thead><tr>
           <th><input type="checkbox" data-pbud-pick-all ${allOn ? 'checked' : ''} ${checkable.length && b.status !== 'applying' ? '' : 'disabled'} title="${escapeHtml(t('Marcar o quitar todas las filas que se pueden enviar'))}" /></th>
@@ -14280,9 +14280,9 @@ function renderPbudConfirm() {
 function renderPbudLog() {
   const lg = state.pacing.budgets.log;
   let body;
-  if (lg.status === 'loading') body = '<p class="footnote">Cargando…</p>';
+  if (lg.status === 'loading') body = '<p class="pbud-note">Cargando…</p>';
   else if (lg.status === 'error') body = `<div class="error-panel">${escapeHtml(lg.error)}</div>`;
-  else if (!lg.rows.length) body = '<p class="footnote">Todavía no se ha enviado ningún presupuesto desde la plataforma.</p>';
+  else if (!lg.rows.length) body = '<p class="pbud-note">Todavía no se ha enviado ningún presupuesto desde la plataforma.</p>';
   else {
     body = `<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Cuenta</th><th>Mes</th><th>Acción</th><th style="text-align:right">Antes</th><th style="text-align:right">Después</th></tr></thead><tbody>
       ${lg.rows.map((l) => `<tr><td>${fmtDateTime(l.created_at)}</td><td>${escapeHtml(l.username)}</td><td>${escapeHtml(l.customer_id)}</td><td>${escapeHtml(l.month)}</td>
@@ -14290,7 +14290,7 @@ function renderPbudLog() {
     </tbody></table></div>`;
   }
   return `
-    <div class="card" style="margin-top:16px">
+    <div class="card table-panel" style="margin-top:16px">
       <div class="table-panel-head"><h3>Últimos presupuestos enviados desde la plataforma</h3><button class="btn-outline sm" data-action="pbud-log-refresh">Actualizar</button></div>
       ${body}
     </div>`;
@@ -14307,13 +14307,13 @@ function renderPacingBudgets() {
   const sentErr = b.rows.filter((r) => r.result && r.result.status !== 'sent').length;
   const nSel = pbudSelected().length;
   const accounts = new Set(b.rows.map((r) => r.customer_id)).size;
-  const progress = busy && b.progress.total ? `<span class="footnote">${b.status === 'applying' ? 'Enviando' : 'Revisando'}… ${b.progress.done} / ${b.progress.total}</span>` : '';
+  const progress = busy && b.progress.total ? `<span class="pbud-note">${b.status === 'applying' ? 'Enviando' : 'Revisando'}… ${b.progress.done} / ${b.progress.total}</span>` : '';
   const summary = previewed ? `
-      <p class="footnote" style="margin:12px 0 6px">
+      <p class="pbud-note" style="margin:12px 0 6px">
         <span>${count('create')} para crear</span> · <span>${count('update')} para modificar</span> · <span>${count('same')} sin cambio</span> · <span>${count('blocked')} bloqueadas</span>${sentOk || sentErr ? ` · <span>${sentOk} enviadas</span>${sentErr ? ` · <span>${sentErr} no enviadas</span>` : ''}` : ''}
       </p>` : '';
   const loaded = hasRows ? `
-      <p class="footnote" style="margin:12px 0 6px"><span>Archivo</span> <strong>${escapeHtml(b.fileName)}</strong> <span>${b.rows.length} fila(s) de ${accounts} cuenta(s)</span>${b.skipped ? ` <span>(${b.skipped} sin monto, omitidas)</span>` : ''}</p>` : '';
+      <p class="pbud-note" style="margin:12px 0 6px"><span>Archivo</span> <strong>${escapeHtml(b.fileName)}</strong> <span>${b.rows.length} fila(s) de ${accounts} cuenta(s)</span>${b.skipped ? ` <span>(${b.skipped} sin monto, omitidas)</span>` : ''}</p>` : '';
   const done = b.status === 'done' && sentOk ? `
       <div class="ok-panel" style="margin-top:14px">
         <strong>${sentOk} propuesta(s) enviada(s) a Google Ads.</strong>
@@ -14322,9 +14322,9 @@ function renderPacingBudgets() {
       </div>` : '';
   return `
     ${p.simulated || b.simulated ? '<div class="ok-panel" style="margin-bottom:16px"><strong>Modo simulado.</strong> <span>Nada de lo que hagas aquí se envía a Google Ads: son cuentas y presupuestos de ejemplo.</span></div>' : ''}
-    <div class="card">
+    <div class="card table-panel">
       <h3 style="margin-top:0">Presupuestos mensuales de las cuentas vigiladas</h3>
-      <p class="footnote" style="margin-top:0"><span>Sube a Google Ads, en Facturación › Presupuestos de cuenta, el presupuesto de cada mes. Ritmo de consumo lo usa como objetivo del mes.</span>
+      <p class="pbud-note" style="margin-top:0"><span>Sube a Google Ads, en Facturación › Presupuestos de cuenta, el presupuesto de cada mes. Ritmo de consumo lo usa como objetivo del mes.</span>
         <strong>Esto cambia límites de gasto reales:</strong> <span>cada fila pasa por la vista previa de Google y por tu confirmación antes de enviarse, y Google revisa cada propuesta antes de aplicarla.</span></p>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px">
         <button class="btn-outline" data-action="pbud-template" ${(p.watchlist || []).length ? '' : 'disabled'}>1. Descargar plantilla con mis cuentas</button>
@@ -14335,14 +14335,14 @@ function renderPacingBudgets() {
         ${hasRows ? '<button class="btn-link" data-action="pbud-reset">Quitar el archivo</button>' : ''}
         ${progress}
       </div>
-      ${(p.watchlist || []).length ? '' : '<p class="footnote" style="margin-top:10px">Primero agrega cuentas a vigilar en la vista de Ritmo de consumo para generar la plantilla.</p>'}
+      ${(p.watchlist || []).length ? '' : '<p class="pbud-note" style="margin-top:10px">Primero agrega cuentas a vigilar en la vista de Ritmo de consumo para generar la plantilla.</p>'}
       ${b.status === 'parsing' ? '<div class="spinner" style="margin-top:12px"></div>' : ''}
       ${b.error ? `<div class="error-panel" style="margin-top:12px">${escapeHtml(b.error)}</div>` : ''}
       ${loaded}${summary}
       ${hasRows ? renderPbudTable() : ''}
       ${previewed ? `<div style="display:flex;gap:12px;align-items:center;margin-top:14px;flex-wrap:wrap">
         <button class="btn-accent" style="white-space:normal;max-width:100%" data-action="pbud-send" ${nSel && !busy && !b.confirming ? '' : 'disabled'}>4. Enviar a Google Ads (${nSel})</button>
-        <span class="footnote">Solo se envían las filas marcadas con «Crear» o «Modificar».</span></div>` : ''}
+        <span class="pbud-note">Solo se envían las filas marcadas con «Crear» o «Modificar».</span></div>` : ''}
       ${b.confirming ? renderPbudConfirm() : ''}
       ${done}
     </div>
