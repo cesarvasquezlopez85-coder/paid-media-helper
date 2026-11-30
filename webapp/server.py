@@ -50,6 +50,7 @@ import claude_client
 import hoteles_ia
 import negativos_ia
 import google_ads_client
+import twofa
 
 # Igual que el estándar, pero las tareas heredan la sección y el usuario del contador de uso de Google Ads.
 ThreadPoolExecutor = google_ads_client.ThreadPoolExecutor
@@ -116,6 +117,11 @@ ADMIN_USERNAMES = {u.strip().lower() for u in os.environ.get("PMH_ADMIN_USERNAME
 # logueado. La única forma de borrarlas de verdad es sacarlas primero de
 # esta variable en Railway y redesplegar.
 SUPER_ADMIN_USERNAMES = {u.strip().lower() for u in os.environ.get("PMH_SUPER_ADMIN_USERNAMES", "").split(",") if u.strip()}
+
+# Usuarios a los que se les quita la doble autenticación en el próximo arranque (salida de emergencia; ver init_db).
+# Se usa solo si alguien se quedó sin su teléfono ni códigos y no hay otro super admin que pueda quitársela; la
+# variable debe retirarse de Railway después del reingreso, o la 2FA se borraría en cada reinicio.
+TWOFA_EMERGENCY_RESET = {u.strip().lower() for u in os.environ.get("PMH_2FA_EMERGENCY_RESET", "").split(",") if u.strip()}
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +259,22 @@ HOTEL_ITIN_RATE_LIMIT = (120, 3600)
 _change_password_limiter = RateLimiter()
 CHANGE_PASSWORD_RATE_LIMIT = (8, 300)
 
+# Doble autenticación (TOTP, ver twofa.py). El segundo paso del login se limita por IP (todavía no hay
+# sesión) y además cuenta fallos por usuario (twofa_failed → bloqueo temporal, igual que la contraseña);
+# la activación y el resto de acciones de seguridad se limitan por usuario con sesión. Cada «desafío»
+# (lo que sigue a una contraseña correcta) dura 5 minutos y admite 5 intentos.
+_twofa_login_limiter = RateLimiter()
+TWOFA_LOGIN_RATE_LIMIT = (10, 300)
+_twofa_setup_limiter = RateLimiter()
+TWOFA_SETUP_RATE_LIMIT = (12, 600)
+TWOFA_CHALLENGE_SECONDS = 300
+TWOFA_MAX_ATTEMPTS = 5
+# Mientras un administrador no active su 2FA, el servidor solo le deja usar estas rutas (todo lo demás
+# de /api/ responde 403): ocultar el menú en el navegador no basta.
+TWOFA_SETUP_ALLOWED_PATHS = {
+    "/api/me", "/api/logout", "/api/language", "/api/change-password", "/api/login", "/api/login/2fa", "/api/register",
+}
+
 SUPPORTED_LANGUAGES = ("es", "en")  # idiomas de la interfaz
 
 # Rutas que no requieren sesión (la pantalla de login/registro y sus llamadas).
@@ -279,6 +301,7 @@ STATIC_FILES = {
     "/vendor/xlsx.full.min.js": "vendor/xlsx.full.min.js",
     "/vendor/chart.umd.min.js": "vendor/chart.umd.min.js",
     "/vendor/chartjs-plugin-datalabels.min.js": "vendor/chartjs-plugin-datalabels.min.js",
+    "/vendor/qrcode.js": "vendor/qrcode.js",
 }
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -395,6 +418,55 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN last_login_at REAL")
         except sqlite3.OperationalError:
             pass
+        # Doble autenticación (TOTP, ver twofa.py): el secreto se guarda CIFRADO con PMH_2FA_KEY; el pendiente
+        # es el de una activación que todavía no se confirmó con un código. totp_last_step impide reutilizar
+        # un código; twofa_failed cuenta los códigos errados seguidos (aparte de los intentos de contraseña,
+        # para que volver a poner la contraseña no reinicie el conteo).
+        for ddl in (
+            "ALTER TABLE users ADD COLUMN totp_secret_enc TEXT",
+            "ALTER TABLE users ADD COLUMN totp_pending_enc TEXT",
+            "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN twofa_failed INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN totp_enabled_at REAL",
+        ):
+            try:
+                conn.execute(ddl)
+            except sqlite3.OperationalError:
+                pass
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS login_challenges (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at REAL NOT NULL,
+                expires_at REAL NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS recovery_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                code_hash TEXT NOT NULL,
+                used_at REAL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS twofa_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at REAL NOT NULL,
+                actor_id INTEGER,
+                target_id INTEGER,
+                event TEXT NOT NULL
+            )
+            """
+        )
         # Idioma de la interfaz que eligió la persona ('es' o 'en'). NULL = todavía no eligió: el navegador
         # decide y, si ya había elegido ahí, se guarda en cuanto entra.
         try:
@@ -815,6 +887,24 @@ def init_db():
         if ADMIN_USERNAMES:
             placeholders = ",".join("?" for _ in ADMIN_USERNAMES)
             conn.execute(f"UPDATE users SET is_admin = 1 WHERE username IN ({placeholders})", tuple(ADMIN_USERNAMES))
+        # Salida de emergencia de la doble autenticación: si el ÚNICO super admin pierde el teléfono y los
+        # códigos de recuperación, nadie puede quitarle la 2FA desde la plataforma. Quien controla Railway
+        # pone sus usuarios en PMH_2FA_EMERGENCY_RESET y redespliega: en ese arranque se les borra la 2FA (y
+        # sus sesiones y bloqueos); entran con la contraseña, la activan de nuevo y se quita la variable.
+        if TWOFA_EMERGENCY_RESET:
+            placeholders = ",".join("?" for _ in TWOFA_EMERGENCY_RESET)
+            names = tuple(TWOFA_EMERGENCY_RESET)
+            ids = [r["id"] for r in conn.execute(f"SELECT id FROM users WHERE username IN ({placeholders})", names).fetchall()]
+            for uid in ids:
+                conn.execute(
+                    "UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = 0, "
+                    "twofa_failed = 0, failed_login_attempts = 0, locked_until = NULL, totp_enabled_at = NULL WHERE id = ?",
+                    (uid,),
+                )
+                conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (uid,))
+                conn.execute("DELETE FROM login_challenges WHERE user_id = ?", (uid,))
+                conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+                _twofa_log(conn, None, uid, "emergency_reset")
         conn.commit()
     finally:
         conn.close()
@@ -1463,6 +1553,69 @@ def store_recommendation_subscription_change(user_id, customer_id, types, new_st
         conn.close()
 
 
+# --------------------------------------------------- doble autenticación ---
+def _twofa_log(conn, actor_id, target_id, event):
+    conn.execute(
+        "INSERT INTO twofa_log (created_at, actor_id, target_id, event) VALUES (?, ?, ?, ?)",
+        (time.time(), actor_id, target_id, event),
+    )
+
+
+def _twofa_new_challenge(conn, user_id):
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    conn.execute("DELETE FROM login_challenges WHERE expires_at < ?", (now,))
+    conn.execute(
+        "INSERT INTO login_challenges (token_hash, user_id, created_at, expires_at, attempts) VALUES (?, ?, ?, ?, 0)",
+        (hashlib.sha256(token.encode("utf-8")).hexdigest(), user_id, now, now + TWOFA_CHALLENGE_SECONDS),
+    )
+    return token
+
+
+def _twofa_verify_factor(conn, user_id, code):
+    """Valida un código TOTP o un código de recuperación y lo CONSUME (no sirve dos veces).
+    Devuelve ('totp'|'recovery', None) si es válido, o (None, 'bad'|'unavailable') si no. El que llama hace commit."""
+    row = conn.execute("SELECT totp_secret_enc, totp_last_step FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row or not row["totp_secret_enc"]:
+        return None, "bad"
+    if twofa.looks_like_totp(code):
+        secret = twofa.decrypt_secret(row["totp_secret_enc"])
+        if secret is None:
+            return None, "unavailable"
+        step = twofa.verify_code(secret, code, row["totp_last_step"] or 0)
+        if step is None:
+            return None, "bad"
+        # La condición en el UPDATE cierra la carrera de dos peticiones con el mismo código a la vez.
+        cur = conn.execute(
+            "UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?", (step, user_id, step)
+        )
+        return ("totp", None) if cur.rowcount == 1 else (None, "bad")
+    normalized = twofa.normalize_recovery_code(code)
+    if normalized is None:
+        return None, "bad"
+    cur = conn.execute(
+        "UPDATE recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+        (time.time(), user_id, twofa.hash_recovery_code(normalized)),
+    )
+    return ("recovery", None) if cur.rowcount == 1 else (None, "bad")
+
+
+def _twofa_recovery_left(conn, user_id):
+    return conn.execute(
+        "SELECT COUNT(*) FROM recovery_codes WHERE user_id = ? AND used_at IS NULL", (user_id,)
+    ).fetchone()[0]
+
+
+def _twofa_replace_recovery_codes(conn, user_id):
+    codes = twofa.new_recovery_codes()
+    conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+    for c in codes:
+        conn.execute(
+            "INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", (user_id, twofa.hash_recovery_code(c))
+        )
+    return codes
+
+
 def hash_password(password, salt_hex=None):
     salt_hex = salt_hex or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac(
@@ -1515,6 +1668,8 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         google_ads_client.begin_usage_context(_gads_feature_for_path(path))
+        if path.startswith("/api/") and not self._twofa_setup_gate_ok(path):
+            return
 
         if path == "/api/fetch":
             if not self._require_auth_json():
@@ -1524,6 +1679,10 @@ class Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/me":
             self._handle_me()
+            return
+
+        if path == "/api/2fa/status":
+            self._handle_twofa_status()
             return
 
         if path == "/api/google-ads/status":
@@ -1875,6 +2034,8 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         google_ads_client.begin_usage_context(_gads_feature_for_path(path))
+        if path.startswith("/api/") and not self._twofa_setup_gate_ok(path):
+            return
         length = int(self.headers.get("Content-Length", 0) or 0)
         if length > MAX_REQUEST_BYTES:
             self._send_json(413, {"error": "La petición es demasiado grande."})
@@ -1892,6 +2053,20 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_login(payload)
         elif path == "/api/logout":
             self._handle_logout()
+        elif path == "/api/login/2fa":
+            self._handle_login_2fa(payload)
+        elif path == "/api/2fa/setup/start":
+            self._handle_twofa_setup_start(payload)
+        elif path == "/api/2fa/setup/confirm":
+            self._handle_twofa_setup_confirm(payload)
+        elif path == "/api/2fa/disable":
+            self._handle_twofa_disable(payload)
+        elif path == "/api/2fa/recovery/regenerate":
+            self._handle_twofa_recovery_regenerate(payload)
+        elif path == "/api/admin/users/reset-2fa":
+            if not self._require_admin_json():
+                return
+            self._handle_admin_reset_2fa(payload)
         elif path == "/api/language":
             self._handle_set_language(payload)
         elif path == "/api/google-ads/pacing/watchlist/add":
@@ -2209,6 +2384,23 @@ class Handler(SimpleHTTPRequestHandler):
         morsel = jar.get(SESSION_COOKIE)
         return morsel.value if morsel else None
 
+    # Un administrador sin 2FA activada (con el servidor ya configurado para exigirla) solo puede usar las
+    # rutas de TWOFA_SETUP_ALLOWED_PATHS y /api/2fa/*. Se revisa aquí, una sola vez por petición, en vez de
+    # en cada endpoint: así una ruta nueva no puede quedar sin protección por olvido.
+    def _twofa_setup_gate_ok(self, path):
+        if not twofa.configured() or not self._get_session_token():
+            return True
+        if path in TWOFA_SETUP_ALLOWED_PATHS or path.startswith("/api/2fa/"):
+            return True
+        user = self._get_current_user()
+        if user and user["must_setup_2fa"]:
+            self._send_json(403, {
+                "error": "Antes de continuar debes activar la doble autenticación en tu cuenta.",
+                "code": "2fa_setup_required",
+            })
+            return False
+        return True
+
     def _get_current_user(self):
         token = self._get_session_token()
         if not token:
@@ -2218,6 +2410,7 @@ class Handler(SimpleHTTPRequestHandler):
             row = conn.execute(
                 "SELECT users.id AS id, users.username AS username, users.is_admin AS is_admin, "
                 "users.must_change_password AS must_change_password, users.language AS language, "
+                "users.totp_enabled AS totp_enabled, "
                 "sessions.expires_at AS expires_at "
                 "FROM sessions JOIN users ON users.id = sessions.user_id "
                 "WHERE sessions.token = ?",
@@ -2228,10 +2421,16 @@ class Handler(SimpleHTTPRequestHandler):
         if not row or row["expires_at"] < time.time():
             return None
         google_ads_client.set_usage_user(row["id"])
+        is_admin = bool(row["is_admin"])
+        required = twofa.configured() and (is_admin or row["username"].lower() in SUPER_ADMIN_USERNAMES)
         return {
-            "id": row["id"], "username": row["username"], "is_admin": bool(row["is_admin"]),
+            "id": row["id"], "username": row["username"], "is_admin": is_admin,
             "must_change_password": bool(row["must_change_password"]),
             "language": row["language"] if row["language"] in SUPPORTED_LANGUAGES else None,
+            "totp_enabled": bool(row["totp_enabled"]),
+            # Administradores y super admin deben tener 2FA (si el servidor tiene PMH_2FA_KEY).
+            "twofa_required": required,
+            "must_setup_2fa": required and not bool(row["totp_enabled"]),
         }
 
     # Un usuario admin (PMH_ADMIN_USERNAMES) puede tocar cualquier cuenta;
@@ -2340,6 +2539,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "authenticated": True, "username": user["username"], "is_admin": user["is_admin"],
                 "is_super_admin": user["username"].lower() in SUPER_ADMIN_USERNAMES,
                 "must_change_password": user["must_change_password"],
+                "twofa_available": twofa.configured(), "twofa_enabled": user["totp_enabled"],
+                "twofa_required": user["twofa_required"], "must_setup_2fa": user["must_setup_2fa"],
                 # El interruptor de idioma es solo para super admin por ahora.
                 "language": user["language"] if user["username"].lower() in SUPER_ADMIN_USERNAMES else None,
             })
@@ -2429,14 +2630,14 @@ class Handler(SimpleHTTPRequestHandler):
         conn = get_db()
         try:
             rows = conn.execute(
-                "SELECT id, username, created_at, last_login_at, is_admin FROM users ORDER BY created_at"
+                "SELECT id, username, created_at, last_login_at, is_admin, totp_enabled FROM users ORDER BY created_at"
             ).fetchall()
         finally:
             conn.close()
         users = [
             {
                 "id": r["id"], "username": r["username"], "created_at": r["created_at"],
-                "last_login_at": r["last_login_at"],
+                "last_login_at": r["last_login_at"], "totp_enabled": bool(r["totp_enabled"]),
                 "is_admin": bool(r["is_admin"]), "is_super_admin": r["username"].lower() in SUPER_ADMIN_USERNAMES,
             }
             for r in rows
@@ -2466,6 +2667,8 @@ class Handler(SimpleHTTPRequestHandler):
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
             conn.execute("DELETE FROM user_account_access WHERE user_id = ?", (row["id"],))
             conn.execute("DELETE FROM user_mcc_access WHERE user_id = ?", (row["id"],))
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (row["id"],))
+            conn.execute("DELETE FROM login_challenges WHERE user_id = ?", (row["id"],))
             conn.execute("DELETE FROM users WHERE id = ?", (row["id"],))
             conn.commit()
         finally:
@@ -2771,7 +2974,7 @@ class Handler(SimpleHTTPRequestHandler):
         conn = get_db()
         try:
             row = conn.execute(
-                "SELECT id, salt, password_hash, failed_login_attempts, locked_until, must_change_password "
+                "SELECT id, salt, password_hash, failed_login_attempts, locked_until, must_change_password, totp_enabled "
                 "FROM users WHERE username = ?",
                 (username,),
             ).fetchone()
@@ -2785,12 +2988,21 @@ class Handler(SimpleHTTPRequestHandler):
             # ya evita.
             verified = bool(row) and verify_password(password, row["salt"], row["password_hash"])
             ok = verified and not locked
+            # Con 2FA activa, una contraseña correcta todavía no es un ingreso: el último ingreso se anota
+            # recién al validar el segundo paso (ver _handle_login_2fa).
+            needs_2fa = ok and bool(row["totp_enabled"])
+            challenge = None
             if row and not locked:
                 if verified:
-                    conn.execute(
-                        "UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?",
-                        (now, row["id"]),
-                    )
+                    if needs_2fa:
+                        conn.execute("UPDATE users SET failed_login_attempts = 0 WHERE id = ?", (row["id"],))
+                        if twofa.configured():
+                            challenge = _twofa_new_challenge(conn, row["id"])
+                    else:
+                        conn.execute(
+                            "UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?",
+                            (now, row["id"]),
+                        )
                 else:
                     attempts = row["failed_login_attempts"] + 1
                     if attempts >= LOGIN_LOCKOUT_THRESHOLD:
@@ -2811,7 +3023,276 @@ class Handler(SimpleHTTPRequestHandler):
         if not ok:
             self._send_json(401, {"error": "Usuario o contraseña incorrectos."})
             return
+        if needs_2fa:
+            if challenge is None:
+                # Tiene 2FA pero el servidor perdió PMH_2FA_KEY: no se puede verificar el código. Se niega
+                # el ingreso (fail-secure) en vez de dejar pasar solo con la contraseña.
+                self._send_json(503, {"error": "La doble autenticación no está disponible en este momento. Avisa a quien administra la plataforma."})
+                return
+            self._send_json(200, {"ok": True, "needs_2fa": True, "challenge": challenge})
+            return
         self._start_session(row["id"], username, must_change_password=bool(row["must_change_password"]))
+
+    # ------------------------------------------------ doble autenticación ---
+    _TWOFA_UNAVAILABLE = "La doble autenticación no está disponible en este momento. Avisa a quien administra la plataforma."
+
+    # Segundo paso del login: la persona ya puso bien su contraseña (hay un «desafío» vigente) y ahora
+    # escribe el código de su app o uno de recuperación. Solo aquí se crea la sesión.
+    def _handle_login_2fa(self, payload):
+        if not twofa.configured():
+            self._send_json(503, {"error": self._TWOFA_UNAVAILABLE})
+            return
+        if not _twofa_login_limiter.allow(self._client_ip(), *TWOFA_LOGIN_RATE_LIMIT):
+            self._send_json(429, {"error": "Demasiados intentos. Espera unos minutos y vuelve a intentar."})
+            return
+        token = str(payload.get("challenge") or "")
+        code = str(payload.get("code") or "")
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        expired = {"error": "La verificación expiró. Vuelve a iniciar sesión con tu usuario y contraseña.", "expired": True}
+        conn = get_db()
+        try:
+            now = time.time()
+            ch = conn.execute(
+                "SELECT user_id, expires_at, attempts FROM login_challenges WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+            if not ch or ch["expires_at"] < now:
+                if ch:
+                    conn.execute("DELETE FROM login_challenges WHERE token_hash = ?", (token_hash,))
+                    conn.commit()
+                self._send_json(401, expired)
+                return
+            user = conn.execute(
+                "SELECT id, username, must_change_password, locked_until, twofa_failed, totp_enabled FROM users WHERE id = ?",
+                (ch["user_id"],),
+            ).fetchone()
+            if not user or not user["totp_enabled"]:
+                conn.execute("DELETE FROM login_challenges WHERE token_hash = ?", (token_hash,))
+                conn.commit()
+                self._send_json(401, expired)
+                return
+            if user["locked_until"] and user["locked_until"] > now:
+                self._send_json(429, {"error": "Demasiados intentos fallidos. Espera unos minutos y vuelve a intentar."})
+                return
+            kind, why = _twofa_verify_factor(conn, user["id"], code)
+            if kind is None:
+                if why == "unavailable":
+                    conn.commit()
+                    self._send_json(503, {"error": self._TWOFA_UNAVAILABLE})
+                    return
+                attempts = ch["attempts"] + 1
+                if attempts >= TWOFA_MAX_ATTEMPTS:
+                    conn.execute("DELETE FROM login_challenges WHERE token_hash = ?", (token_hash,))
+                else:
+                    conn.execute("UPDATE login_challenges SET attempts = ? WHERE token_hash = ?", (attempts, token_hash))
+                failed = (user["twofa_failed"] or 0) + 1
+                if failed >= LOGIN_LOCKOUT_THRESHOLD:
+                    conn.execute(
+                        "UPDATE users SET twofa_failed = 0, locked_until = ? WHERE id = ?",
+                        (now + LOGIN_LOCKOUT_SECONDS, user["id"]),
+                    )
+                    conn.execute("DELETE FROM login_challenges WHERE user_id = ?", (user["id"],))
+                else:
+                    conn.execute("UPDATE users SET twofa_failed = ? WHERE id = ?", (failed, user["id"]))
+                conn.commit()
+                self._send_json(401, {"error": "El código no es correcto."})
+                return
+            conn.execute("DELETE FROM login_challenges WHERE user_id = ?", (user["id"],))
+            conn.execute(
+                "UPDATE users SET twofa_failed = 0, failed_login_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?",
+                (now, user["id"]),
+            )
+            extra = {}
+            if kind == "recovery":
+                _twofa_log(conn, user["id"], user["id"], "login_recovery_code")
+                extra = {"recovery_used": True, "recovery_left": _twofa_recovery_left(conn, user["id"])}
+            conn.commit()
+        finally:
+            conn.close()
+        self._start_session(user["id"], user["username"], must_change_password=bool(user["must_change_password"]), extra=extra)
+
+    def _twofa_user_or_401(self):
+        user = self._get_current_user()
+        if not user:
+            self._send_json(401, {"error": "No autenticado."})
+            return None
+        return user
+
+    def _twofa_setup_allowed(self, user):
+        if not twofa.configured():
+            self._send_json(503, {"error": "La doble autenticación no está configurada en el servidor."})
+            return False
+        if not _twofa_setup_limiter.allow(f"user:{user['id']}", *TWOFA_SETUP_RATE_LIMIT):
+            self._send_json(429, {"error": "Demasiados intentos. Espera unos minutos y vuelve a intentar."})
+            return False
+        return True
+
+    # Vuelve a pedir la contraseña Y un código de la app para las acciones delicadas de alguien que ya
+    # tiene 2FA (cambiar de teléfono, desactivarla, pedir códigos de recuperación nuevos): así una sesión
+    # abierta y olvidada no basta para cambiarlas.
+    def _twofa_reauth(self, conn, user, payload):
+        row = conn.execute("SELECT salt, password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not row or not verify_password(payload.get("password") or "", row["salt"], row["password_hash"]):
+            return 401, "La contraseña no es correcta."
+        kind, why = _twofa_verify_factor(conn, user["id"], str(payload.get("code") or ""))
+        if kind is None:
+            if why == "unavailable":
+                return 503, self._TWOFA_UNAVAILABLE
+            return 401, "El código no es correcto."
+        return None
+
+    def _handle_twofa_status(self):
+        user = self._twofa_user_or_401()
+        if not user:
+            return
+        conn = get_db()
+        try:
+            row = conn.execute("SELECT totp_enabled_at FROM users WHERE id = ?", (user["id"],)).fetchone()
+            left = _twofa_recovery_left(conn, user["id"]) if user["totp_enabled"] else 0
+        finally:
+            conn.close()
+        self._send_json(200, {
+            "available": twofa.configured(), "enabled": user["totp_enabled"], "required": user["twofa_required"],
+            "enabled_at": row["totp_enabled_at"] if row else None, "recovery_left": left,
+        })
+
+    # Paso 1 de la activación: genera un secreto nuevo (pendiente, todavía no vale para entrar) y lo
+    # devuelve una sola vez para el QR. Si ya tiene 2FA (cambio de teléfono), exige contraseña y código.
+    def _handle_twofa_setup_start(self, payload):
+        user = self._twofa_user_or_401()
+        if not user or not self._twofa_setup_allowed(user):
+            return
+        conn = get_db()
+        try:
+            if user["totp_enabled"]:
+                err = self._twofa_reauth(conn, user, payload)
+                conn.commit()
+                if err:
+                    self._send_json(err[0], {"error": err[1]})
+                    return
+            secret = twofa.new_secret()
+            conn.execute("UPDATE users SET totp_pending_enc = ? WHERE id = ?", (twofa.encrypt_secret(secret), user["id"]))
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(200, {"ok": True, "secret": secret, "otpauth_uri": twofa.otpauth_uri(secret, user["username"])})
+
+    # Paso 2: la persona escribe el primer código que le muestra su app. Solo entonces la 2FA queda activa y
+    # se entregan, una única vez, los códigos de recuperación.
+    def _handle_twofa_setup_confirm(self, payload):
+        user = self._twofa_user_or_401()
+        if not user or not self._twofa_setup_allowed(user):
+            return
+        conn = get_db()
+        try:
+            row = conn.execute("SELECT totp_pending_enc FROM users WHERE id = ?", (user["id"],)).fetchone()
+            pending = twofa.decrypt_secret(row["totp_pending_enc"]) if row and row["totp_pending_enc"] else None
+            if pending is None:
+                self._send_json(400, {"error": "Primero genera el código QR y escanéalo con tu app."})
+                return
+            step = twofa.verify_code(pending, str(payload.get("code") or ""), 0)
+            if step is None:
+                self._send_json(400, {"error": "El código no es correcto. Revisa que la hora de tu teléfono sea automática e inténtalo con el código que muestra ahora la app."})
+                return
+            conn.execute(
+                "UPDATE users SET totp_secret_enc = totp_pending_enc, totp_pending_enc = NULL, totp_enabled = 1, "
+                "totp_last_step = ?, twofa_failed = 0, totp_enabled_at = ? WHERE id = ?",
+                (step, time.time(), user["id"]),
+            )
+            codes = _twofa_replace_recovery_codes(conn, user["id"])
+            # Cualquier otra sesión abierta de esta cuenta se cierra: entró sin segundo paso.
+            token = self._get_session_token()
+            conn.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], token or ""))
+            _twofa_log(conn, user["id"], user["id"], "reconfigured" if user["totp_enabled"] else "enabled")
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(200, {"ok": True, "recovery_codes": codes})
+
+    def _handle_twofa_disable(self, payload):
+        user = self._twofa_user_or_401()
+        if not user or not self._twofa_setup_allowed(user):
+            return
+        if user["twofa_required"]:
+            self._send_json(403, {"error": "Tu rol exige doble autenticación, así que no se puede desactivar. Si cambiaste de teléfono, usa «Cambiar de teléfono»."})
+            return
+        if not user["totp_enabled"]:
+            self._send_json(400, {"error": "La doble autenticación no está activada."})
+            return
+        conn = get_db()
+        try:
+            err = self._twofa_reauth(conn, user, payload)
+            if err:
+                conn.commit()
+                self._send_json(err[0], {"error": err[1]})
+                return
+            conn.execute(
+                "UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = 0, "
+                "twofa_failed = 0, totp_enabled_at = NULL WHERE id = ?",
+                (user["id"],),
+            )
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user["id"],))
+            _twofa_log(conn, user["id"], user["id"], "disabled")
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(200, {"ok": True})
+
+    def _handle_twofa_recovery_regenerate(self, payload):
+        user = self._twofa_user_or_401()
+        if not user or not self._twofa_setup_allowed(user):
+            return
+        if not user["totp_enabled"]:
+            self._send_json(400, {"error": "La doble autenticación no está activada."})
+            return
+        conn = get_db()
+        try:
+            err = self._twofa_reauth(conn, user, payload)
+            if err:
+                conn.commit()
+                self._send_json(err[0], {"error": err[1]})
+                return
+            codes = _twofa_replace_recovery_codes(conn, user["id"])
+            _twofa_log(conn, user["id"], user["id"], "recovery_regenerated")
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(200, {"ok": True, "recovery_codes": codes})
+
+    # Quita la 2FA de otra persona (perdió el teléfono y los códigos de recuperación). Mismas reglas que el
+    # reinicio de contraseña: solo un super admin puede hacerlo sobre otro super admin. Cierra sus sesiones;
+    # si su rol la exige, tendrá que activarla de nuevo al volver a entrar.
+    def _handle_admin_reset_2fa(self, payload):
+        requester = self._get_current_user()
+        user_id = payload.get("user_id")
+        if not user_id:
+            self._send_json(400, {"error": "Falta user_id."})
+            return
+        conn = get_db()
+        try:
+            target = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not target:
+                self._send_json(404, {"error": "No existe ese usuario."})
+                return
+            if target["id"] == requester["id"]:
+                self._send_json(403, {"error": "Para cambiar tu propio teléfono usa la sección Seguridad."})
+                return
+            if target["username"].lower() in SUPER_ADMIN_USERNAMES and requester["username"].lower() not in SUPER_ADMIN_USERNAMES:
+                self._send_json(403, {"error": "Solo un super administrador puede quitar la doble autenticación de otro super administrador."})
+                return
+            # También le quita el bloqueo temporal: quien pierde el teléfono suele haber fallado varios códigos.
+            conn.execute(
+                "UPDATE users SET totp_enabled = 0, totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = 0, "
+                "twofa_failed = 0, failed_login_attempts = 0, locked_until = NULL, totp_enabled_at = NULL WHERE id = ?",
+                (target["id"],),
+            )
+            conn.execute("DELETE FROM recovery_codes WHERE user_id = ?", (target["id"],))
+            conn.execute("DELETE FROM login_challenges WHERE user_id = ?", (target["id"],))
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (target["id"],))
+            _twofa_log(conn, requester["id"], target["id"], "admin_reset")
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(200, {"ok": True, "username": target["username"]})
 
     def _handle_logout(self):
         token = self._get_session_token()
@@ -2830,7 +3311,7 @@ class Handler(SimpleHTTPRequestHandler):
             jar[SESSION_COOKIE]["secure"] = True
         self._send_json(200, {"ok": True}, extra_headers=[("Set-Cookie", jar[SESSION_COOKIE].OutputString())])
 
-    def _start_session(self, user_id, username, must_change_password=False):
+    def _start_session(self, user_id, username, must_change_password=False, extra=None):
         token = secrets.token_urlsafe(32)
         now = time.time()
         conn = get_db()
@@ -2852,7 +3333,7 @@ class Handler(SimpleHTTPRequestHandler):
             jar[SESSION_COOKIE]["secure"] = True
         self._send_json(
             200,
-            {"ok": True, "username": username, "must_change_password": must_change_password},
+            dict({"ok": True, "username": username, "must_change_password": must_change_password}, **(extra or {})),
             extra_headers=[("Set-Cookie", jar[SESSION_COOKIE].OutputString())],
         )
 

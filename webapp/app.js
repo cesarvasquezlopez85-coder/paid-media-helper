@@ -611,6 +611,10 @@ const PAGE_META = {
     title: 'Ritmo de consumo',
     caption: 'Elige qué cuentas vigilar y compara el gasto del mes en curso contra el objetivo mensual configurado en Billing > Presupuestos de cuenta, para detectar si van por arriba o por abajo del ritmo esperado.',
   },
+  seguridad: {
+    title: 'Seguridad',
+    caption: 'Protege tu cuenta con un código de verificación que cambia cada 30 segundos y solo muestra tu app autenticadora.',
+  },
   administracion: {
     title: 'Administración',
     caption: 'Gestiona quién tiene cuenta en la plataforma y a qué cuentas de Google Ads puede acceder cada usuario.',
@@ -841,6 +845,237 @@ function submitPasswordChange() {
     });
 }
 
+// ---------------------------------------------------------------------------
+// Seguridad: doble autenticación (TOTP). Ver twofa.py y /api/2fa/* en server.py.
+// Administradores y super admin deben activarla (el servidor lo exige); el resto puede hacerlo si quiere.
+// ---------------------------------------------------------------------------
+let forceTwofaSetup = false; // true mientras un administrador todavía no la activa: solo ve esta pantalla
+const twofa = {
+  status: 'idle', // idle | loading | ready | error
+  info: null, // { available, enabled, required, enabled_at, recovery_left }
+  error: null,
+  setup: null, // { secret, uri, status: 'starting' | 'idle' | 'saving' }
+  reauth: null, // { kind: 'phone' | 'recovery' | 'disable', status: 'idle' | 'saving' }
+  codes: null, // códigos de recuperación recién entregados: se muestran una sola vez
+  notice: null,
+};
+
+function twofaPost(url, body) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then((r) => r.json().then((data) => { if (!r.ok) throw new Error(data.error || 'Error desconocido.'); return data; }));
+}
+
+function loadTwofaStatus() {
+  twofa.status = 'loading';
+  fetch('/api/2fa/status')
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.error || 'No se pudo cargar el estado de la doble autenticación.');
+      twofa.info = data; twofa.status = 'ready'; render();
+    })
+    .catch((err) => { twofa.status = 'error'; twofa.error = err.message || String(err); render(); });
+}
+
+// Pide al servidor un secreto nuevo (pendiente hasta que se confirme con un código). Con 2FA ya activa
+// (cambio de teléfono) el servidor exige contraseña y código.
+function twofaStart(body) {
+  twofa.error = null; twofa.notice = null;
+  twofa.setup = { secret: null, uri: null, status: 'starting' };
+  render();
+  twofaPost('/api/2fa/setup/start', body)
+    .then((data) => { twofa.setup = { secret: data.secret, uri: data.otpauth_uri, status: 'idle' }; twofa.reauth = null; render(); })
+    .catch((err) => { twofa.setup = null; twofa.error = err.message || String(err); render(); });
+}
+
+function twofaConfirm() {
+  const code = (document.getElementById('twofa-code') || {}).value || '';
+  if (!twofa.setup || twofa.setup.status !== 'idle') return;
+  twofa.error = null;
+  twofa.setup.status = 'saving';
+  render();
+  twofaPost('/api/2fa/setup/confirm', { code })
+    .then((data) => {
+      twofa.codes = data.recovery_codes;
+      twofa.setup = null;
+      twofa.info = Object.assign({}, twofa.info, { enabled: true, recovery_left: data.recovery_codes.length, enabled_at: Date.now() / 1000 });
+      render();
+    })
+    .catch((err) => { twofa.setup.status = 'idle'; twofa.error = err.message || String(err); render(); });
+}
+
+function twofaReauthSubmit() {
+  const r = twofa.reauth;
+  if (!r || r.status === 'saving') return;
+  const body = {
+    password: (document.getElementById('twofa-pw') || {}).value || '',
+    code: (document.getElementById('twofa-rcode') || {}).value || '',
+  };
+  if (r.kind === 'phone') { twofaStart(body); return; }
+  twofa.error = null; r.status = 'saving'; render();
+  const url = r.kind === 'disable' ? '/api/2fa/disable' : '/api/2fa/recovery/regenerate';
+  twofaPost(url, body)
+    .then((data) => {
+      if (r.kind === 'disable') {
+        twofa.info = Object.assign({}, twofa.info, { enabled: false, recovery_left: 0, enabled_at: null });
+        twofa.notice = 'Desactivaste la doble autenticación.';
+      } else {
+        twofa.codes = data.recovery_codes;
+        twofa.info = Object.assign({}, twofa.info, { recovery_left: data.recovery_codes.length });
+      }
+      twofa.reauth = null; render();
+    })
+    .catch((err) => { r.status = 'idle'; twofa.error = err.message || String(err); render(); });
+}
+
+function twofaCodesDone() {
+  twofa.codes = null;
+  if (forceTwofaSetup) { window.location.reload(); return; } // ya puede usar el resto: se vuelve a cargar todo
+  render();
+}
+
+function twofaCopyCodes() {
+  const text = (twofa.codes || []).join('\n');
+  const done = () => { twofa.notice = 'Códigos copiados.'; render(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => {});
+}
+
+function twofaDownloadCodes() {
+  const blob = new Blob([(twofa.codes || []).join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'codigos-de-recuperacion.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function twofaQrSvg(uri) {
+  try {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(uri); qr.make();
+    return qr.createSvgTag({ cellSize: 5, margin: 2 });
+  } catch (err) { return ''; }
+}
+
+function renderTwofaReauthForm() {
+  const r = twofa.reauth;
+  const titles = {
+    phone: 'Cambiar de teléfono',
+    recovery: 'Generar códigos de recuperación nuevos',
+    disable: 'Desactivar la doble autenticación',
+  };
+  return `
+    <div class="card table-panel" style="max-width:460px">
+      <h3 style="margin-top:0">${titles[r.kind]}</h3>
+      <p class="pbud-note">Confirma que eres tú con tu contraseña y un código de tu app.</p>
+      <div class="field" style="margin-top:12px">
+        <label>Tu contraseña</label>
+        <input type="password" id="twofa-pw" autocomplete="current-password" />
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label>Código de tu app o código de recuperación</label>
+        <input type="text" id="twofa-rcode" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" />
+      </div>
+      <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+        <button class="btn-accent" data-action="twofa-reauth-submit" ${r.status === 'saving' ? 'disabled' : ''}>Continuar</button>
+        <button class="btn-outline" data-action="twofa-reauth-cancel">Cancelar</button>
+      </div>
+    </div>`;
+}
+
+function renderSeguridadBody() {
+  if (twofa.status === 'idle') loadTwofaStatus();
+  if (twofa.status === 'idle' || twofa.status === 'loading') {
+    return '<div class="card state-panel loading"><div class="spinner"></div><p>Cargando…</p></div>';
+  }
+  if (twofa.status === 'error') return `<div class="error-panel">${escapeHtml(twofa.error || '')}</div>`;
+  const info = twofa.info;
+  if (!info.available) {
+    return '<div class="card table-panel"><p>La doble autenticación todavía no está disponible: falta configurarla en el servidor.</p></div>';
+  }
+  const errHtml = twofa.error ? `<div class="error-panel" style="margin-bottom:14px">${escapeHtml(twofa.error)}</div>` : '';
+  const noticeHtml = twofa.notice ? `<div class="ok-panel" style="margin-bottom:14px">${escapeHtml(twofa.notice)}</div>` : '';
+
+  // Códigos de recuperación recién entregados: se ven una sola vez.
+  if (twofa.codes) {
+    return `
+      ${errHtml}${noticeHtml}
+      <div class="card table-panel" style="max-width:520px">
+        <h3 style="margin-top:0">Guarda tus códigos de recuperación</h3>
+        <p class="pbud-note">Cada código sirve una sola vez para entrar si pierdes tu teléfono. No volverán a mostrarse: guárdalos en un gestor de contraseñas o en un lugar seguro, fuera de la plataforma.</p>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;margin:16px 0;font-family:ui-monospace,monospace;font-size:15px;user-select:all">
+          ${twofa.codes.map((c) => `<span>${escapeHtml(c)}</span>`).join('')}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn-outline" data-action="twofa-copy-codes">Copiar</button>
+          <button class="btn-outline" data-action="twofa-download-codes">Descargar</button>
+          <button class="btn-accent" data-action="twofa-codes-done">Ya los guardé</button>
+        </div>
+      </div>`;
+  }
+
+  // Activación (o cambio de teléfono): QR + código de prueba.
+  if (twofa.setup) {
+    if (twofa.setup.status === 'starting') return '<div class="card state-panel loading"><div class="spinner"></div><p>Preparando…</p></div>';
+    const svg = twofaQrSvg(twofa.setup.uri);
+    const grouped = (twofa.setup.secret.match(/.{1,4}/g) || []).join(' ');
+    return `
+      ${errHtml}
+      <div class="card table-panel" style="max-width:520px">
+        <h3 style="margin-top:0">Activa la doble autenticación</h3>
+        <p class="pbud-note">1. Abre tu app autenticadora (Google Authenticator, Microsoft Authenticator, 1Password u otra) y escanea este código.</p>
+        <div style="background:#fff;display:inline-block;padding:8px;border:1px solid var(--color-border);border-radius:8px;margin:12px 0">${svg}</div>
+        <p class="pbud-note">Si no puedes escanearlo, escribe esta clave a mano en la app:</p>
+        <p style="font-family:ui-monospace,monospace;font-size:15px;user-select:all;margin:6px 0 14px;word-break:break-all">${escapeHtml(grouped)}</p>
+        <p class="pbud-note">2. Escribe el código de 6 dígitos que muestra la app ahora.</p>
+        <div class="field" style="margin-top:10px;max-width:220px">
+          <input type="text" id="twofa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" />
+        </div>
+        <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+          <button class="btn-accent" data-action="twofa-confirm" ${twofa.setup.status === 'saving' ? 'disabled' : ''}>Activar</button>
+          ${forceTwofaSetup ? '' : '<button class="btn-outline" data-action="twofa-cancel-setup">Cancelar</button>'}
+        </div>
+      </div>`;
+  }
+
+  if (twofa.reauth) return `${errHtml}${renderTwofaReauthForm()}`;
+
+  if (info.enabled) {
+    return `
+      ${errHtml}${noticeHtml}
+      <div class="card table-panel" style="max-width:560px">
+        <h3 style="margin-top:0">Doble autenticación activa</h3>
+        <p class="pbud-note"><span>Activada el</span> <span>${fmtDateTime(info.enabled_at)}</span></p>
+        <p class="pbud-note"><span>Códigos de recuperación disponibles:</span> <strong>${Number(info.recovery_left)}</strong></p>
+        ${info.required ? '<p class="pbud-note">Tu rol exige doble autenticación, por eso no se puede desactivar.</p>' : ''}
+        <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+          <button class="btn-outline" data-action="twofa-reauth-phone">Cambiar de teléfono</button>
+          <button class="btn-outline" data-action="twofa-reauth-recovery">Generar códigos de recuperación nuevos</button>
+          ${info.required ? '' : '<button class="btn-outline" data-action="twofa-reauth-disable">Desactivar</button>'}
+        </div>
+      </div>`;
+  }
+  return `
+    ${errHtml}${noticeHtml}
+    <div class="card table-panel" style="max-width:560px">
+      <h3 style="margin-top:0">Doble autenticación desactivada</h3>
+      <p class="pbud-note">Al iniciar sesión, además de tu contraseña se pedirá un código de 6 dígitos de tu app autenticadora. Protege tu cuenta aunque alguien llegue a conocer tu contraseña.</p>
+      ${info.required ? '<p class="pbud-note"><strong>Tu rol exige doble autenticación:</strong> <span>actívala para seguir usando la plataforma.</span></p>' : ''}
+      <div style="margin-top:16px"><button class="btn-accent" data-action="twofa-start">Activar</button></div>
+    </div>`;
+}
+
+// Pantalla que reemplaza todo mientras un administrador no active su 2FA (el servidor además bloquea el resto).
+function renderForceTwofaPanel() {
+  return `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Activa la doble autenticación</h1>
+        <p class="page-caption">Por tu rol, la plataforma exige un código de verificación además de la contraseña. Actívala ahora para continuar.</p>
+      </div>
+    </div>
+    ${renderSeguridadBody()}`;
+}
+
 // Las gráficas de Chart.js dibujan en un canvas y no heredan la tipografía de la página: con el diseño
 // nuevo se les da la fuente de la página; con el actual se dejan los valores originales de Chart.js.
 function applyChartDefaults() {
@@ -897,6 +1132,17 @@ function render() {
     return;
   }
 
+  if (forceTwofaSetup) {
+    root.innerHTML = renderForceTwofaPanel();
+    bindEvents();
+    if (window.lucide) window.lucide.createIcons();
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      if (el) el.focus();
+    }
+    return;
+  }
+
   const meta = PAGE_META[state.page];
   let toggleHtml = '';
   if (state.page === 'rendimiento' && state.rend.status === 'ready') {
@@ -927,6 +1173,7 @@ function render() {
   else if (state.page === 'keywordplanner') pageHtml = renderKeywordPlannerPage();
   else if (state.page === 'pacing') pageHtml = renderPacingPage();
   else if (state.page === 'administracion') pageHtml = renderAdminPage();
+  else if (state.page === 'seguridad') pageHtml = renderSeguridadBody();
   else pageHtml = renderBookPage();
 
   const sideList = document.querySelector('.nua-side-list');
@@ -11878,6 +12125,23 @@ function setAdminRole(userId, username, makeAdmin) {
     });
 }
 
+function resetUser2fa(userId, username) {
+  if (!window.confirm(`¿Quitar la doble autenticación de "${username}"? Se cierran sus sesiones abiertas; si su rol la exige, tendrá que activarla de nuevo al volver a entrar.`)) return;
+  const a = state.admin;
+  a.setAdminError = null;
+  fetch('/api/admin/users/reset-2fa', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: userId }),
+  })
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.error || 'Error desconocido.');
+      loadAdminUsers();
+    })
+    .catch((err) => { a.setAdminError = err.message || String(err); render(); });
+}
+
 function resetUserPassword(userId, username) {
   if (!window.confirm(`¿Restablecer la contraseña de "${username}"? Se genera una temporal, se cierra cualquier sesión que tenga abierta, y deberá definir una contraseña propia al volver a entrar.`)) return;
   const a = state.admin;
@@ -14407,7 +14671,10 @@ function renderAdminPage() {
         ? ''
         : (u.is_super_admin && !meIsSuperAdmin)
           ? '<span class="footnote">Requiere super admin</span>'
-          : `<button class="btn-outline xs" data-admin-reset-password="${u.id}" data-admin-reset-username="${escapeHtml(u.username)}">Restablecer contraseña</button>`;
+          : `<button class="btn-outline xs" data-admin-reset-password="${u.id}" data-admin-reset-username="${escapeHtml(u.username)}">Restablecer contraseña</button>${u.totp_enabled ? ` <button class="btn-outline xs" data-admin-reset-2fa="${u.id}" data-admin-reset-username="${escapeHtml(u.username)}">Quitar 2FA</button>` : ''}`;
+      const twofaCell = u.totp_enabled
+        ? '<span class="delta-badge good">Activa</span>'
+        : ((u.is_admin || u.is_super_admin) ? '<span class="delta-badge bad">Pendiente</span>' : '<span class="footnote">—</span>');
       const adminCell = u.is_super_admin
         ? '<span class="footnote">Siempre administrador</span>'
         : isSelf
@@ -14419,6 +14686,7 @@ function renderAdminPage() {
       <tr>
         <td>${escapeHtml(u.username)}</td>
         <td>${u.is_super_admin ? '<span class="delta-badge good">Super admin</span>' : (u.is_admin ? '<span class="delta-badge good">Administrador</span>' : '<span class="delta-badge neutral">Usuario</span>')}</td>
+        <td>${twofaCell}</td>
         <td>${fmtDateTime(u.created_at)}</td>
         <td>${fmtDateTime(u.last_login_at)}</td>
         <td>${adminCell}</td>
@@ -14449,7 +14717,7 @@ function renderAdminPage() {
         ${setAdminErrorHtml}
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Usuario</th><th>Rol</th><th>Creada</th><th>Último ingreso</th><th></th><th></th><th></th></tr></thead>
+            <thead><tr><th>Usuario</th><th>Rol</th><th>2FA</th><th>Creada</th><th>Último ingreso</th><th></th><th></th><th></th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -21119,6 +21387,9 @@ function bindEvents() {
   document.querySelectorAll('[data-admin-delete-user]').forEach((btn) => {
     btn.addEventListener('click', () => deleteAdminUser(btn.dataset.adminDeleteUser));
   });
+  document.querySelectorAll('[data-admin-reset-2fa]').forEach((btn) => {
+    btn.addEventListener('click', () => resetUser2fa(Number(btn.dataset.adminReset2fa), btn.dataset.adminResetUsername));
+  });
   document.querySelectorAll('[data-admin-reset-password]').forEach((btn) => {
     btn.addEventListener('click', () => resetUserPassword(Number(btn.dataset.adminResetPassword), btn.dataset.adminResetUsername));
   });
@@ -21218,6 +21489,17 @@ function handleAction(action) {
     case 'rend-api-fetch': fetchGoogleAdsCampaigns(); break;
     case 'rend-ai-analizar': runAiAnalysis(); break;
     case 'pwchange-submit': submitPasswordChange(); break;
+    case 'twofa-start': twofaStart({}); break;
+    case 'twofa-cancel-setup': twofa.setup = null; twofa.error = null; render(); break;
+    case 'twofa-confirm': twofaConfirm(); break;
+    case 'twofa-codes-done': twofaCodesDone(); break;
+    case 'twofa-copy-codes': twofaCopyCodes(); break;
+    case 'twofa-download-codes': twofaDownloadCodes(); break;
+    case 'twofa-reauth-phone': twofa.error = null; twofa.notice = null; twofa.reauth = { kind: 'phone', status: 'idle' }; render(); break;
+    case 'twofa-reauth-recovery': twofa.error = null; twofa.notice = null; twofa.reauth = { kind: 'recovery', status: 'idle' }; render(); break;
+    case 'twofa-reauth-disable': twofa.error = null; twofa.notice = null; twofa.reauth = { kind: 'disable', status: 'idle' }; render(); break;
+    case 'twofa-reauth-cancel': twofa.reauth = null; twofa.error = null; render(); break;
+    case 'twofa-reauth-submit': twofaReauthSubmit(); break;
     case 'admin-reset-password-dismiss': state.admin.resetPassword = { status: 'idle', error: null, result: null }; render(); break;
 
     case 'compare-demo': {
@@ -21779,6 +22061,16 @@ fetch('/api/me').then((r) => r.json()).then((data) => {
   if (navCambios) navCambios.style.display = '';
   const navHoteles = document.getElementById('nav-hoteles');
   if (navHoteles && HOTEL_SECTION_VISIBLE && currentUser.isSuperAdmin) navHoteles.style.display = '';
+  const navSeguridad = document.getElementById('nav-seguridad');
+  if (navSeguridad && data.twofa_available) navSeguridad.style.display = '';
+  // Quien entró con un código de recuperación cae directo en Seguridad (ver login.js).
+  try {
+    if (sessionStorage.getItem('pmh_goto') === 'seguridad') { sessionStorage.removeItem('pmh_goto'); state.page = 'seguridad'; render(); }
+  } catch (err) { /* sin almacenamiento */ }
+  if (data.must_setup_2fa) {
+    forceTwofaSetup = true;
+    render();
+  }
   if (data.must_change_password) {
     forcePasswordChange = true;
     render();
