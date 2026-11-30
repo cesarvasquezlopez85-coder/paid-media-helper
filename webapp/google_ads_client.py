@@ -8020,3 +8020,357 @@ def simulated_update_hotel_campaign_modifiers(campaign_id, changes, validate_onl
         "validate_only": validate_only, "applied": not validate_only, "updated": updated, "created": 0,
         "unchanged": unchanged, "operations": updated, "failed_count": 0, "failed": [], "changes": summary, "simulated": True,
     }
+
+
+# ===========================================================================
+# Presupuestos mensuales de cuenta (Google Ads > Facturación > Presupuestos de cuenta)
+# ===========================================================================
+# Ritmo de consumo toma su objetivo mensual del `account_budget` vigente. Aquí se crean y se modifican esos presupuestos con
+# propuestas (AccountBudgetProposal): CREATE para un mes que no tiene presupuesto y UPDATE para cambiar el límite de uno que
+# ya existe. Reglas de la API que se respetan: una propuesta por petición, Google la revisa antes de aplicarla (queda
+# PENDIENTE, normalmente menos de una hora), un solo presupuesto activo a la vez (los de meses seguidos no se solapan) y las
+# fechas van en la zona horaria de la cuenta. Toda propuesta pasa antes por la vista previa de Google (validateOnly).
+MB_MAX_AMOUNT = 1_000_000_000      # tope de cordura contra un cero de más al teclear; no es un tope de negocio
+MB_WARN_CHANGE = 0.30              # un cambio de más de 30 % se avisa en la vista previa (no se bloquea)
+_MB_MONTH_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+MB_GOOGLE_ERRORS = {
+    "OVERLAPS_EXISTING_BUDGET": "El mes se solapa con otro presupuesto o con una propuesta pendiente de la cuenta.",
+    "SPENDING_LIMIT_LOWER_THAN_ACCRUED_COST_NOT_ALLOWED": "El monto es menor que lo que ya se ha gastado con ese presupuesto.",
+    "PENDING_UPDATE_PROPOSAL_EXISTS": "Ya hay una modificación pendiente de aprobación para ese presupuesto.",
+    "UPDATE_IS_NO_OP": "El presupuesto ya tiene ese monto.",
+    "CANNOT_UPDATE_OLD_BUDGET": "Ese presupuesto ya es muy antiguo para modificarlo.",
+    "CANNOT_UPDATE_START_TIME_FOR_STARTED_BUDGET": "No se puede cambiar el inicio de un presupuesto que ya empezó.",
+    "BUDGET_DATE_RANGE_INCOMPATIBLE_WITH_BILLING_SETUP": "Las fechas del mes quedan fuera del periodo de la configuración de facturación de la cuenta.",
+    "CANNOT_CREATE_BUDGET_THROUGH_API": "La configuración de pagos de esta cuenta no permite crear presupuestos por la API: hazlo desde Google Ads.",
+    "NOT_AUTHORIZED": "La plataforma no tiene autorización para cambiar los presupuestos de esta cuenta de facturación.",
+    "INVALID_MASTER_SERVICE_AGREEMENT": "El perfil de pagos no tiene firmado el acuerdo de servicio.",
+    "PURCHASE_ORDER_NUMBER_REQUIRED": "La facturación de esta cuenta exige un número de orden de compra, que la plataforma no envía: crea el presupuesto en Google Ads.",
+    "INVALID_BILLING_SETUP": "La cuenta no tiene una configuración de facturación válida.",
+    "CANCELED_BILLING_SETUP": "La configuración de facturación de la cuenta está cancelada.",
+    "CANNOT_END_IN_PAST": "La fecha de fin del mes ya pasó.",
+    "END_TIME_MUST_FOLLOW_START_TIME": "La fecha de fin debe ser posterior a la de inicio.",
+}
+
+
+def mb_month_bounds(month):
+    """('AAAA-MM-01 00:00:00', 'AAAA-MM-01 00:00:00' del mes siguiente) del mes AAAA-MM, en la hora de la cuenta."""
+    m = _MB_MONTH_RE.match(str(month or "").strip())
+    if not m or not (2020 <= int(m.group(1)) <= 2100):
+        raise ValueError("El mes debe tener el formato AAAA-MM (por ejemplo 2026-12).")
+    y, mo = int(m.group(1)), int(m.group(2))
+    ny, nmo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    return f"{y:04d}-{mo:02d}-01 00:00:00", f"{ny:04d}-{nmo:02d}-01 00:00:00"
+
+
+def _mb_prev_month(month):
+    y, mo = int(month[:4]), int(month[5:7])
+    return f"{y - 1:04d}-12" if mo == 1 else f"{y:04d}-{mo - 1:02d}"
+
+
+def mb_parse_amount(value):
+    """Monto del archivo o de la pantalla → float > 0, con a lo sumo dos decimales. Acepta «1,234.50», «1.234,50» y «1234»."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        amount = float(value)
+    else:
+        s = re.sub(r"[^\d.,\-]", "", str(value or "").strip())
+        if not s or s in ("-", ".", ","):
+            raise ValueError("Falta el monto.")
+        if "," in s and "." in s:
+            # el último separador es el decimal; el otro es de miles
+            s = s.replace(",", "") if s.rfind(".") > s.rfind(",") else s.replace(".", "").replace(",", ".")
+        elif "," in s:
+            s = s.replace(",", ".") if (s.count(",") == 1 and len(s.rsplit(",", 1)[1]) <= 2) else s.replace(",", "")
+        elif "." in s and (s.count(".") > 1 or len(s.rsplit(".", 1)[1]) == 3):
+            s = s.replace(".", "")  # «50.000» o «1.250.000»: puntos de miles
+        try:
+            amount = float(s)
+        except ValueError:
+            raise ValueError("El monto no es un número válido.") from None
+    if amount <= 0:
+        raise ValueError("El monto debe ser mayor que cero.")
+    if amount > MB_MAX_AMOUNT:
+        raise ValueError("El monto es demasiado grande: revisa que no tenga un cero de más.")
+    return round(amount, 2)
+
+
+def _mb_now(tz_name):
+    """Fecha y hora actuales en la zona horaria de la cuenta ('AAAA-MM-DD HH:MM:SS'); si no se puede leer la zona, en UTC."""
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.datetime.now(ZoneInfo(tz_name))
+    except Exception:  # noqa: BLE001 — sin tzdata en el servidor o zona desconocida
+        now = datetime.datetime.now(datetime.timezone.utc)
+    return now.strftime("%Y-%m-%d %H:%M:%S")
+
+
+_MB_BUDGET_QUERY = """
+    SELECT account_budget.resource_name, account_budget.name, account_budget.status,
+           account_budget.approved_start_date_time, account_budget.approved_end_date_time,
+           account_budget.approved_end_time_type,
+           account_budget.approved_spending_limit_micros, account_budget.approved_spending_limit_type,
+           account_budget.adjusted_spending_limit_micros, account_budget.amount_served_micros
+    FROM account_budget
+"""
+_MB_PROPOSAL_QUERY = """
+    SELECT account_budget_proposal.resource_name, account_budget_proposal.proposal_type,
+           account_budget_proposal.account_budget, account_budget_proposal.proposed_start_date_time,
+           account_budget_proposal.proposed_end_date_time, account_budget_proposal.proposed_spending_limit_micros
+    FROM account_budget_proposal
+    WHERE account_budget_proposal.status = 'PENDING'
+"""
+
+
+def fetch_billing_state(customer_id):
+    """Estado de Facturación de la cuenta, leído de Google en este momento: moneda, zona horaria, configuración de
+    facturación aprobada, presupuestos de cuenta (aprobados) y propuestas pendientes. Cuatro lecturas."""
+    customer_id = str(customer_id)
+    if not customer_id.isdigit():
+        raise ValueError("Falta o es inválido el ID de la cuenta.")
+    cust = _search(customer_id, "SELECT customer.currency_code, customer.time_zone FROM customer LIMIT 1")
+    c = (cust[0].get("customer", {}) if cust else {})
+    setups = _search(customer_id, "SELECT billing_setup.resource_name FROM billing_setup WHERE billing_setup.status = 'APPROVED'")
+    budgets = []
+    for r in _search(customer_id, _MB_BUDGET_QUERY):
+        b = r.get("accountBudget", {})
+        status = b.get("status")
+        if status not in ("APPROVED", "PENDING"):
+            continue
+        infinite = b.get("approvedSpendingLimitType") == "INFINITE" or b.get("approvedSpendingLimitMicros") in (None, "")
+        budgets.append({
+            "resource_name": b.get("resourceName"), "name": b.get("name") or "", "status": status,
+            "start": b.get("approvedStartDateTime"),
+            "end": None if b.get("approvedEndTimeType") == "FOREVER" else b.get("approvedEndDateTime"),
+            "limit": None if infinite else _micros_to_units(_int_or_none(b.get("approvedSpendingLimitMicros"))),
+            "served": _micros_to_units(_int_or_none(b.get("amountServedMicros"))) or 0.0,
+        })
+    proposals = []
+    for r in _search(customer_id, _MB_PROPOSAL_QUERY):
+        p = r.get("accountBudgetProposal", {})
+        proposals.append({
+            "resource_name": p.get("resourceName"), "type": p.get("proposalType"), "account_budget": p.get("accountBudget"),
+            "start": p.get("proposedStartDateTime"), "end": p.get("proposedEndDateTime"),
+            "limit": _micros_to_units(_int_or_none(p.get("proposedSpendingLimitMicros"))),
+        })
+    return {
+        "customer_id": customer_id, "currency": c.get("currencyCode") or "", "time_zone": c.get("timeZone") or "",
+        "billing_setup": (setups[0].get("billingSetup", {}).get("resourceName") if setups else None),
+        "budgets": budgets, "proposals": proposals,
+    }
+
+
+def _mb_overlaps(start, end, other_start, other_end):
+    """¿[start, end) se solapa con [other_start, other_end)? Un fin vacío (None) es «para siempre»."""
+    if other_start and other_start >= end:
+        return False
+    if other_end is not None and other_end <= start:
+        return False
+    return True
+
+
+def plan_monthly_budget(state, month, amount):
+    """Qué haría falta para que el mes `month` tenga un presupuesto de cuenta de `amount`, con el estado ACTUAL de la cuenta:
+    action = create | update | same | blocked, y el motivo en español. No escribe nada."""
+    start, end = mb_month_bounds(month)
+    now = _mb_now(state.get("time_zone"))
+    prev = next((b for b in state["budgets"] if b["status"] == "APPROVED"
+                 and (b["start"] or "") == mb_month_bounds(_mb_prev_month(month))[0] and b["end"] == start), None)
+    plan = {
+        "customer_id": state["customer_id"], "month": month, "amount": amount, "currency": state["currency"],
+        "action": "blocked", "reason": "", "current_limit": None, "previous_limit": prev["limit"] if prev else None,
+        "budget_resource_name": None, "billing_setup": state.get("billing_setup"), "start": start, "end": end,
+        "start_now": False, "warn": "",
+    }
+    if end <= now:
+        plan["reason"] = "Ese mes ya terminó: Google no permite crear ni modificar presupuestos de meses pasados."
+        return plan
+    if not state.get("billing_setup"):
+        plan["reason"] = "La cuenta no tiene una configuración de facturación aprobada (por ejemplo, paga con pago automático): no se puede crear un presupuesto de cuenta."
+        return plan
+    def _pending_hits(p):
+        if p["account_budget"]:  # modificación de un presupuesto existente: cuenta el mes que ese presupuesto cubre
+            return any(b["resource_name"] == p["account_budget"] and _mb_overlaps(start, end, b["start"], b["end"]) for b in state["budgets"])
+        return _mb_overlaps(start, end, p["start"] or now, p["end"])
+    if any(_pending_hits(p) for p in state["proposals"]):
+        plan["reason"] = "Ya hay una propuesta pendiente de aprobación de Google para ese mes: espera a que se apruebe y vuelve a revisar."
+        return plan
+    overl = [b for b in state["budgets"] if _mb_overlaps(start, end, b["start"], b["end"])]
+    exact = [b for b in overl if (b["start"] or "") == start and b["end"] == end]
+    if len(overl) > 1 or (overl and not exact):
+        b = overl[0]
+        plan["reason"] = (f"Ya existe un presupuesto que no coincide con el mes completo ({(b['start'] or '')[:10]} a {(b['end'] or 'sin fin')[:10]}): "
+                          "modifícalo desde Google Ads para no cortar ni solapar periodos.")
+        return plan
+    if exact:
+        b = exact[0]
+        plan["budget_resource_name"] = b["resource_name"]
+        plan["current_limit"] = b["limit"]
+        if b["status"] != "APPROVED":
+            plan["reason"] = "El presupuesto de ese mes todavía no está aprobado por Google."
+            return plan
+        if b["limit"] is not None and abs(b["limit"] - amount) < 0.005:
+            plan["action"], plan["reason"] = "same", "Ya tiene ese monto."
+            return plan
+        plan["action"] = "update"
+        plan["reason"] = "Cambia el límite del presupuesto que ya existe." if b["limit"] is not None else "Pasa el presupuesto de ese mes de sin límite a un monto."
+        if b["limit"] and abs(amount - b["limit"]) / b["limit"] > MB_WARN_CHANGE:
+            plan["warn"] = f"Cambio de {(amount - b['limit']) / b['limit'] * 100:+.0f} % frente al monto actual."
+        if b["served"] and amount < b["served"]:
+            plan["action"], plan["reason"] = "blocked", f"El monto es menor que lo ya gastado con ese presupuesto ({b['served']:,.2f})."
+        return plan
+    plan["action"], plan["reason"] = "create", "Crea el presupuesto de ese mes."
+    if start < now:
+        plan["start_now"] = True
+        plan["reason"] = "Crea el presupuesto del mes en curso: empieza ahora, no el día 1."
+    if plan["previous_limit"] and abs(amount - plan["previous_limit"]) / plan["previous_limit"] > MB_WARN_CHANGE:
+        plan["warn"] = f"{(amount - plan['previous_limit']) / plan['previous_limit'] * 100:+.0f} % frente al mes anterior."
+    return plan
+
+
+def _mb_google_message(exc):
+    """Mensaje en español de un rechazo de Google a una propuesta de presupuesto."""
+    text = str(exc)
+    codes = re.findall(r'"(?:accountBudgetProposalError|billingSetupError|authorizationError|headerError|mutateError|requestError)":\s*"([A-Z_]+)"', text)
+    for code in codes:
+        if code in MB_GOOGLE_ERRORS:
+            return MB_GOOGLE_ERRORS[code]
+    if codes:
+        return f"Google rechazó la propuesta ({', '.join(dict.fromkeys(codes))})."
+    quota = quota_message_for(text)
+    if quota:
+        return quota
+    if is_transient_error(exc):
+        return "Google Ads no respondió bien: reintenta en unos minutos."
+    return "Google rechazó la propuesta."
+
+
+def _mb_mutate(customer_id, plan, validate_only):
+    """Envía UNA propuesta (CREATE o UPDATE) del plan. Devuelve el resourceName de la propuesta (vacío en la vista previa)."""
+    micros = str(_units_to_micros(plan["amount"]))
+    if plan["action"] == "create":
+        create = {
+            "proposalType": "CREATE", "billingSetup": plan["billing_setup"], "proposedName": f"Presupuesto {plan['month']}",
+            "proposedEndDateTime": plan["end"], "proposedSpendingLimitMicros": micros,
+        }
+        if plan["start_now"]:
+            create["proposedStartTimeType"] = "NOW"
+        else:
+            create["proposedStartDateTime"] = plan["start"]
+        operation = {"create": create}
+    elif plan["action"] == "update":
+        operation = {"updateMask": "proposed_spending_limit_micros", "create": {
+            "proposalType": "UPDATE", "accountBudget": plan["budget_resource_name"], "proposedSpendingLimitMicros": micros}}
+    else:
+        raise ValueError("Esta fila no se puede enviar a Google.")
+    body = {"operation": operation, "validateOnly": bool(validate_only)}
+    req = urllib.request.Request(
+        f"{BASE_URL}/customers/{customer_id}/accountBudgetProposals:mutate",
+        data=json.dumps(body).encode("utf-8"), headers=_auth_headers(), method="POST")
+    try:
+        with _gads_urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+            payload = json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")
+        if e.code == 429:
+            note_quota_error(f"Google Ads API respondió 429: {detail}")
+        raise RuntimeError(f"Google Ads API respondió {e.code}: {detail}") from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"No se pudo conectar a la API de Google Ads: {e.reason}") from e
+    return (payload.get("result") or {}).get("resourceName") or ""
+
+
+def preview_monthly_budgets(customer_id, items):
+    """Vista previa de una cuenta: lee su estado en vivo, clasifica cada (mes, monto) y, donde hay algo que enviar, lo valida con
+    Google SIN aplicarlo. items = [(month, amount)]. Devuelve una fila por item, en el mismo orden."""
+    state = fetch_billing_state(customer_id)
+    out = []
+    for month, amount in items:
+        plan = plan_monthly_budget(state, month, amount)
+        plan["google_ok"] = None
+        if plan["action"] in ("create", "update"):
+            try:
+                _mb_mutate(customer_id, plan, validate_only=True)
+                plan["google_ok"] = True
+            except RuntimeError as e:
+                plan["google_ok"] = False
+                plan["action"], plan["reason"] = "blocked", _mb_google_message(e)
+                plan["transient"] = is_transient_error(e)
+        out.append(plan)
+    return out
+
+
+def apply_monthly_budget(customer_id, month, amount, expected_action, expected_current_limit):
+    """Aplica de verdad UNA propuesta. Vuelve a leer la cuenta y rehace el plan: si lo que se iba a hacer ya no es lo que la
+    persona vio en la vista previa (otro presupuesto nuevo, otro monto actual), no envía nada. Devuelve el plan con `proposal`."""
+    state = fetch_billing_state(customer_id)
+    plan = plan_monthly_budget(state, month, amount)
+    if plan["action"] not in ("create", "update"):
+        raise ValueError(plan["reason"] or "Esta fila ya no se puede enviar.")
+    moved = abs((plan["current_limit"] or 0) - (expected_current_limit or 0)) >= 0.005
+    if plan["action"] != expected_action or moved:
+        raise ValueError("La cuenta cambió desde la vista previa (el presupuesto de ese mes ya no es el mismo): vuelve a revisar antes de enviar.")
+    plan["proposal"] = _mb_mutate(customer_id, plan, validate_only=False)
+    invalidate_pacing_cache(customer_id)  # el objetivo de Billing de esta cuenta cambió (o va a cambiar al aprobarse)
+    return plan
+
+
+def invalidate_pacing_cache(customer_id):
+    """Olvida el objetivo de Billing y el ritmo guardados de la cuenta: la próxima lectura de Ritmo de consumo los pide de nuevo."""
+    _BUDGET_CACHE.pop(str(customer_id), None)
+    for key in [k for k in _PACING_CACHE if k[1] == str(customer_id)]:
+        _PACING_CACHE.pop(key, None)
+
+
+# --- Modo simulado --------------------------------------------------------------------------------------------------
+SIMULATED_BILLING_ACCOUNTS = {"1111111111", "2222222222", "3333333333"}  # la 3333333333 no tiene facturación aprobada
+_SIM_BILLING_PROPOSALS = {}  # (cuenta, mes) → monto de las propuestas «enviadas» en esta sesión simulada
+
+
+def simulated_billing_state(customer_id):
+    customer_id = str(customer_id)
+    if customer_id not in SIMULATED_BILLING_ACCOUNTS:
+        raise ValueError("Esta cuenta no existe en el modo simulado.")
+    today = datetime.date.today()
+    cur = f"{today.year:04d}-{today.month:02d}"
+    s, e = mb_month_bounds(cur)
+    nxt_s = e
+    budgets = []
+    if customer_id == "1111111111":
+        budgets.append({"resource_name": f"customers/{customer_id}/accountBudgets/1", "name": "Presupuesto mes", "status": "APPROVED",
+                        "start": s, "end": e, "limit": 50000.0, "served": 21000.0})
+    elif customer_id == "2222222222":
+        budgets.append({"resource_name": f"customers/{customer_id}/accountBudgets/2", "name": "Presupuesto mes", "status": "APPROVED",
+                        "start": s, "end": e, "limit": 20000.0, "served": 8000.0})
+        budgets.append({"resource_name": f"customers/{customer_id}/accountBudgets/3", "name": "Presupuesto siguiente", "status": "APPROVED",
+                        "start": nxt_s, "end": mb_month_bounds(f"{today.year + (today.month == 12):04d}-{(today.month % 12) + 1:02d}")[1], "limit": 22000.0, "served": 0.0})
+    proposals = []
+    for (cid, month), amount in _SIM_BILLING_PROPOSALS.items():
+        if cid == customer_id:
+            ps, pe = mb_month_bounds(month)
+            proposals.append({"resource_name": f"customers/{cid}/accountBudgetProposals/{month}", "type": "CREATE", "account_budget": None,
+                              "start": ps, "end": pe, "limit": amount})
+    return {"customer_id": customer_id, "currency": "COP" if customer_id != "2222222222" else "USD", "time_zone": "America/Bogota",
+            "billing_setup": None if customer_id == "3333333333" else f"customers/{customer_id}/billingSetups/1",
+            "budgets": budgets, "proposals": proposals}
+
+
+def simulated_preview_monthly_budgets(customer_id, items):
+    state = simulated_billing_state(customer_id)
+    out = []
+    for month, amount in items:
+        plan = plan_monthly_budget(state, month, amount)
+        plan["google_ok"] = True if plan["action"] in ("create", "update") else None
+        out.append(plan)
+    return out
+
+
+def simulated_apply_monthly_budget(customer_id, month, amount, expected_action, expected_current_limit):
+    state = simulated_billing_state(customer_id)
+    plan = plan_monthly_budget(state, month, amount)
+    if plan["action"] not in ("create", "update"):
+        raise ValueError(plan["reason"] or "Esta fila ya no se puede enviar.")
+    if plan["action"] != expected_action or abs((plan["current_limit"] or 0) - (expected_current_limit or 0)) >= 0.005:
+        raise ValueError("La cuenta cambió desde la vista previa (el presupuesto de ese mes ya no es el mismo): vuelve a revisar antes de enviar.")
+    _SIM_BILLING_PROPOSALS[(str(customer_id), month)] = amount
+    plan["proposal"] = f"customers/{customer_id}/accountBudgetProposals/sim-{month}"
+    return plan

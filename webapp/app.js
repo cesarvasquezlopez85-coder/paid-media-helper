@@ -453,6 +453,14 @@ const state = {
     // cerrado se compara contra el objetivo completo en vez de contra un ritmo
     // esperado a la fecha; con varios meses se suman objetivos y gastos.
     monthFrom: '', monthTo: '',
+    // Pestaña «Presupuestos mensuales» (solo administradores): sube a Google Ads el presupuesto de cada mes de las cuentas vigiladas.
+    view: 'ritmo', // 'ritmo' | 'presupuestos'
+    budgets: {
+      status: 'idle', // idle | parsing | loaded | previewing | ready | applying | done
+      fileName: '', rows: [], skipped: 0, error: null, simulated: false,
+      progress: { done: 0, total: 0 }, confirming: false,
+      log: { status: 'idle', rows: [], error: null },
+    },
     // Agregar un sub-MCC completo de un jalón (solo admins) — ver
     // list_mcc_groups/list_mcc_group_accounts en google_ads_client.py.
     mcc: {
@@ -14016,6 +14024,331 @@ function renderPacingCampaignsModalBody() {
     </div>`;
 }
 
+// ---------------------------------------------------------------------------
+// Ritmo de consumo → «Presupuestos mensuales» (solo administradores)
+// ---------------------------------------------------------------------------
+// Sube a Google Ads (Facturación > Presupuestos de cuenta) el presupuesto de cada mes de las cuentas vigiladas, desde un Excel o CSV.
+// El navegador solo lee el archivo: el servidor vuelve a leer el estado real de cada cuenta, la valida con Google (vista previa) y
+// recién después de la confirmación envía las propuestas, que Google revisa antes de aplicarlas. Ritmo de consumo toma ese
+// presupuesto como objetivo del mes.
+const PBUD_PREVIEW_CHUNK = 25;
+const PBUD_APPLY_CHUNK = 10;
+
+function pbudNextMonth() {
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function pbudNorm(v) {
+  return String(v ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Mes del archivo → AAAA-MM. Lo que no se reconoce se deja tal cual y el servidor lo rechaza con un mensaje claro.
+function pbudParseMonth(raw) {
+  const s = String(raw ?? '').trim();
+  let m = s.match(/^(\d{4})[-\/.](\d{1,2})(?:[-\/.]\d{1,2})?$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[-\/.](\d{4})$/);
+  if (m) return `${m[2]}-${m[1].padStart(2, '0')}`;
+  return s;
+}
+
+function downloadPbudTemplate() {
+  const p = state.pacing;
+  const byId = new Map((p.rows || []).filter((r) => !r.error).map((r) => [r.customer_id, r]));
+  const month = pbudNextMonth();
+  const aoa = [['Cuenta (ID)', 'Nombre', 'Moneda', 'Objetivo actual en Billing', 'Mes (AAAA-MM)', 'Monto del presupuesto'].map((h) => t(h))];
+  (p.watchlist || []).forEach((w) => {
+    const r = byId.get(w.customer_id) || {};
+    aoa.push([String(w.customer_id), w.account_name || r.account_name || '', r.currency || '', (!p.monthFrom && r.monthly_target) ? r.monthly_target : '', month, '']);
+  });
+  const help = [
+    ['Cómo llenar esta plantilla'],
+    ['1. Escribe en «Monto del presupuesto» el presupuesto del mes para cada cuenta, en la moneda de la cuenta. Las filas sin monto se omiten.'],
+    ['2. «Mes» va como AAAA-MM (por ejemplo 2026-12). Para varios meses de una misma cuenta, repite la fila con otro mes.'],
+    ['3. «Cuenta (ID)» identifica la cuenta: no la cambies. Las demás columnas son de referencia.'],
+    ['4. Súbela en Ritmo de consumo > Presupuestos mensuales. Nada se envía a Google Ads hasta que revises la vista previa y confirmes.'],
+  ];
+  const wb = window.XLSX.utils.book_new();
+  const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{ wch: 14 }, { wch: 38 }, { wch: 9 }, { wch: 24 }, { wch: 15 }, { wch: 24 }];
+  window.XLSX.utils.book_append_sheet(wb, ws, t('Presupuestos'));
+  window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(help.map((r) => [t(r[0])])), t('Instrucciones'));
+  window.XLSX.writeFile(wb, 'plantilla_presupuestos_mensuales.xlsx');
+}
+
+function pbudLoadFile(file) {
+  const b = state.pacing.budgets;
+  b.status = 'parsing'; b.error = null; b.fileName = file.name; b.rows = []; b.skipped = 0; b.confirming = false;
+  render();
+  readFileAsCsvText(file).then((text) => {
+    const first = text.split(/\r?\n/).find((l) => l.trim()) || '';
+    const grid = engine.parseDelimited(text, engine.detectDelimiter(first));
+    let head = -1, cols = null;
+    for (let i = 0; i < Math.min(grid.length, 12) && head < 0; i += 1) {
+      const heads = grid[i].map(pbudNorm);
+      const idCol = heads.findIndex((h) => h.split(' ').includes('id') && !h.includes('nombre'));
+      const monthCol = heads.findIndex((h) => /(^| )(mes|month|periodo)( |$)/.test(h));
+      let amountCol = -1;
+      for (const key of ['monto', 'amount', 'nuevo', 'presupuesto', 'budget', 'valor']) {
+        amountCol = heads.findIndex((h) => h.includes(key) && !h.includes('objetivo') && !h.includes('actual'));
+        if (amountCol >= 0) break;
+      }
+      const nameCol = heads.findIndex((h) => h === 'nombre' || h === 'name' || h === 'cuenta');
+      if (idCol >= 0 && monthCol >= 0 && amountCol >= 0) { head = i; cols = { idCol, monthCol, amountCol, nameCol }; }
+    }
+    if (head < 0) throw new Error('No encontré las columnas «Cuenta (ID)», «Mes» y «Monto del presupuesto». Usa la plantilla.');
+    const names = new Map((state.pacing.watchlist || []).map((w) => [w.customer_id, w.account_name]));
+    const seen = new Set();
+    const rows = [];
+    let skipped = 0;
+    grid.slice(head + 1).forEach((cells) => {
+      const id = String(cells[cols.idCol] ?? '').replace(/\D/g, '');
+      const amountRaw = String(cells[cols.amountCol] ?? '').trim();
+      if (!id && !amountRaw) return;
+      if (!amountRaw) { skipped += 1; return; }
+      const month = pbudParseMonth(cells[cols.monthCol]);
+      const key = `${id}|${month}`;
+      const row = {
+        idx: rows.length, customer_id: id, month, amount_raw: amountRaw,
+        account_name: names.get(id) || (cols.nameCol >= 0 ? String(cells[cols.nameCol] ?? '').trim() : ''),
+        action: null, reason: '', selected: false, result: null,
+      };
+      if (seen.has(key)) { row.action = 'blocked'; row.reason = 'Esa cuenta y ese mes aparecen más de una vez en el archivo.'; row.local = true; }
+      seen.add(key);
+      rows.push(row);
+    });
+    if (!rows.length) throw new Error('El archivo no tiene filas con monto. Llena la columna «Monto del presupuesto».');
+    b.rows = rows; b.skipped = skipped; b.status = 'loaded';
+    render();
+  }).catch((err) => { b.status = 'idle'; b.error = err.message || String(err); b.rows = []; render(); });
+}
+
+function pbudPost(url, rows) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) })
+    .then((r) => r.json().then((data) => { if (!r.ok) throw new Error(data.error || 'Error desconocido.'); return data; }));
+}
+
+async function runPbudPreview() {
+  const b = state.pacing.budgets;
+  const todo = b.rows.filter((r) => !r.local).sort((a, c) => (a.customer_id < c.customer_id ? -1 : a.customer_id > c.customer_id ? 1 : a.month < c.month ? -1 : 1));
+  b.status = 'previewing'; b.error = null; b.confirming = false; b.progress = { done: 0, total: todo.length };
+  b.rows.forEach((r) => { if (!r.local) { r.action = null; r.result = null; r.selected = false; } });
+  render();
+  try {
+    for (let i = 0; i < todo.length; i += PBUD_PREVIEW_CHUNK) {
+      const chunk = todo.slice(i, i + PBUD_PREVIEW_CHUNK);
+      const data = await pbudPost('/api/google-ads/monthly-budgets/preview', chunk.map((r) => ({ idx: r.idx, customer_id: r.customer_id, month: r.month, amount: r.amount_raw })));
+      b.simulated = !!data.simulated;
+      (data.rows || []).forEach((res) => {
+        const row = b.rows[res.idx];
+        if (!row) return;
+        Object.assign(row, res, { account_name: row.account_name, amount_raw: row.amount_raw });
+        row.selected = res.action === 'create' || res.action === 'update';
+      });
+      b.progress.done = Math.min(i + chunk.length, todo.length);
+      render();
+    }
+    b.status = 'ready';
+  } catch (err) {
+    b.status = 'loaded'; b.error = err.message || String(err);
+  }
+  render();
+}
+
+function pbudSelected() { return state.pacing.budgets.rows.filter((r) => r.selected && (r.action === 'create' || r.action === 'update') && !r.result); }
+
+async function applyPbud() {
+  const b = state.pacing.budgets;
+  const todo = pbudSelected();
+  b.status = 'applying'; b.confirming = false; b.error = null; b.progress = { done: 0, total: todo.length };
+  render();
+  try {
+    for (let i = 0; i < todo.length; i += PBUD_APPLY_CHUNK) {
+      const chunk = todo.slice(i, i + PBUD_APPLY_CHUNK);
+      const data = await pbudPost('/api/google-ads/monthly-budgets/apply', chunk.map((r) => ({
+        idx: r.idx, customer_id: r.customer_id, month: r.month, amount: r.amount, action: r.action, current_limit: r.current_limit })));
+      (data.rows || []).forEach((res) => {
+        const row = b.rows[res.idx];
+        if (!row) return;
+        row.result = { status: res.status, message: res.message || '', proposal: res.proposal || '' };
+        if (res.status === 'sent') row.selected = false;
+      });
+      b.progress.done = Math.min(i + chunk.length, todo.length);
+      render();
+    }
+  } catch (err) {
+    b.error = err.message || String(err);
+  }
+  b.status = 'done';
+  loadPbudLog();
+  render();
+}
+
+function loadPbudLog() {
+  const lg = state.pacing.budgets.log;
+  lg.status = 'loading'; lg.error = null;
+  fetch('/api/google-ads/monthly-budgets/log')
+    .then((r) => r.json().then((data) => { if (!r.ok) throw new Error(data.error || 'Error desconocido.'); return data; }))
+    .then((data) => { lg.rows = data.log || []; lg.status = 'ready'; render(); })
+    .catch((err) => { lg.status = 'error'; lg.error = err.message || String(err); render(); });
+}
+
+function setPacingView(view) {
+  const p = state.pacing;
+  p.view = view;
+  if (view === 'presupuestos' && p.budgets.log.status === 'idle') loadPbudLog();
+  render();
+}
+
+function pbudAction(row) {
+  if (row.result) {
+    return row.result.status === 'sent'
+      ? '<span class="delta-badge good">Enviada</span>'
+      : '<span class="delta-badge bad">No enviada</span>';
+  }
+  const map = {
+    create: ['good', 'Crear'], update: ['warn', 'Modificar'], same: ['neutral', 'Sin cambio'], blocked: ['bad', 'Bloqueada'],
+  };
+  const m = map[row.action];
+  return m ? `<span class="delta-badge ${m[0]}">${m[1]}</span>` : '<span class="delta-badge neutral">Sin revisar</span>';
+}
+
+function pbudMoney(value, currency) {
+  return value == null ? '—' : withMoneyCurrency(currency, () => fmtMoney(value));
+}
+
+function renderPbudTable() {
+  const b = state.pacing.budgets;
+  const checkable = b.rows.filter((r) => (r.action === 'create' || r.action === 'update') && !r.result);
+  const allOn = checkable.length > 0 && checkable.every((r) => r.selected);
+  const body = b.rows.map((r) => {
+    const cur = r.currency || '';
+    const amount = r.amount != null ? r.amount : r.amount_raw;
+    let detail = escapeHtml(r.reason || '');
+    if (r.warn) detail += `<div class="footnote" style="color:var(--gold-700)">${escapeHtml(r.warn)}</div>`;
+    if (r.result) {
+      detail = r.result.status === 'sent'
+        ? `<span class="footnote">Propuesta enviada: Google la revisa antes de aplicarla (normalmente en menos de una hora).</span>`
+        : `<span style="color:var(--danger)">${escapeHtml(r.result.message)}</span>`;
+    }
+    const pick = (r.action === 'create' || r.action === 'update') && !r.result
+      ? `<input type="checkbox" data-pbud-pick="${r.idx}" ${r.selected ? 'checked' : ''} ${b.status === 'applying' ? 'disabled' : ''} />` : '';
+    return `<tr>
+      <td>${pick}</td>
+      <td>${escapeHtml(r.account_name || r.customer_id)}${r.account_name && r.account_name !== r.customer_id ? `<div class="footnote">${escapeHtml(r.customer_id)}</div>` : ''}</td>
+      <td style="white-space:nowrap">${escapeHtml(r.month)}</td>
+      <td style="text-align:right">${pbudMoney(r.current_limit, cur)}</td>
+      <td style="text-align:right"><strong>${typeof amount === 'number' ? pbudMoney(amount, cur) : escapeHtml(String(amount))}</strong></td>
+      <td>${pbudAction(r)}</td>
+      <td style="font-size:12.5px">${detail}</td>
+    </tr>`;
+  }).join('');
+  return `
+    <div class="table-scroll sticky-head">
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" data-pbud-pick-all ${allOn ? 'checked' : ''} ${checkable.length && b.status !== 'applying' ? '' : 'disabled'} title="${escapeHtml(t('Marcar o quitar todas las filas que se pueden enviar'))}" /></th>
+          <th>Cuenta</th><th>Mes</th><th style="text-align:right">Monto actual</th><th style="text-align:right">Monto nuevo</th><th>Acción</th><th>Detalle</th>
+        </tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
+}
+
+function renderPbudConfirm() {
+  const sel = pbudSelected();
+  const byCur = {};
+  sel.forEach((r) => { const k = r.currency || ''; byCur[k] = (byCur[k] || 0) + r.amount; });
+  const totals = Object.entries(byCur).map(([cur, v]) => `<strong>${escapeHtml(pbudMoney(v, cur))}</strong>`).join(' + ');
+  const nCreate = sel.filter((r) => r.action === 'create').length;
+  const nUpdate = sel.filter((r) => r.action === 'update').length;
+  const nAccounts = new Set(sel.map((r) => r.customer_id)).size;
+  return `
+    <div class="error-panel" style="margin-top:14px;border-color:var(--gold-700)">
+      <strong>Confirma el envío a Google Ads.</strong>
+      <p style="margin:8px 0"><span>Vas a enviar</span> <strong>${sel.length}</strong> <span>propuesta(s) a</span> <strong>${nAccounts}</strong> <span>cuenta(s):</span>
+        <span>${nCreate} creación(es) y ${nUpdate} modificación(es), por un total de</span> ${totals}<span>.</span>
+        <span>Esto cambia límites de gasto reales de las cuentas. Google revisa cada propuesta antes de aplicarla y queda pendiente hasta entonces.</span></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn-accent" style="white-space:normal;max-width:100%" data-action="pbud-send-confirm">Confirmar y enviar</button>
+        <button class="btn-outline" data-action="pbud-send-cancel">Cancelar</button>
+      </div>
+    </div>`;
+}
+
+function renderPbudLog() {
+  const lg = state.pacing.budgets.log;
+  let body;
+  if (lg.status === 'loading') body = '<p class="footnote">Cargando…</p>';
+  else if (lg.status === 'error') body = `<div class="error-panel">${escapeHtml(lg.error)}</div>`;
+  else if (!lg.rows.length) body = '<p class="footnote">Todavía no se ha enviado ningún presupuesto desde la plataforma.</p>';
+  else {
+    body = `<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Cuenta</th><th>Mes</th><th>Acción</th><th style="text-align:right">Antes</th><th style="text-align:right">Después</th></tr></thead><tbody>
+      ${lg.rows.map((l) => `<tr><td>${fmtDateTime(l.created_at)}</td><td>${escapeHtml(l.username)}</td><td>${escapeHtml(l.customer_id)}</td><td>${escapeHtml(l.month)}</td>
+        <td>${l.action === 'create' ? 'Crear' : 'Modificar'}</td><td style="text-align:right">${pbudMoney(l.old_limit, l.currency)}</td><td style="text-align:right">${pbudMoney(l.new_limit, l.currency)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }
+  return `
+    <div class="card" style="margin-top:16px">
+      <div class="table-panel-head"><h3>Últimos presupuestos enviados desde la plataforma</h3><button class="btn-outline sm" data-action="pbud-log-refresh">Actualizar</button></div>
+      ${body}
+    </div>`;
+}
+
+function renderPacingBudgets() {
+  const p = state.pacing;
+  const b = p.budgets;
+  const busy = b.status === 'parsing' || b.status === 'previewing' || b.status === 'applying';
+  const hasRows = b.rows.length > 0;
+  const previewed = b.status === 'ready' || b.status === 'done' || (b.status === 'applying');
+  const count = (a) => b.rows.filter((r) => r.action === a && !r.result).length;
+  const sentOk = b.rows.filter((r) => r.result && r.result.status === 'sent').length;
+  const sentErr = b.rows.filter((r) => r.result && r.result.status !== 'sent').length;
+  const nSel = pbudSelected().length;
+  const accounts = new Set(b.rows.map((r) => r.customer_id)).size;
+  const progress = busy && b.progress.total ? `<span class="footnote">${b.status === 'applying' ? 'Enviando' : 'Revisando'}… ${b.progress.done} / ${b.progress.total}</span>` : '';
+  const summary = previewed ? `
+      <p class="footnote" style="margin:12px 0 6px">
+        <span>${count('create')} para crear</span> · <span>${count('update')} para modificar</span> · <span>${count('same')} sin cambio</span> · <span>${count('blocked')} bloqueadas</span>${sentOk || sentErr ? ` · <span>${sentOk} enviadas</span>${sentErr ? ` · <span>${sentErr} no enviadas</span>` : ''}` : ''}
+      </p>` : '';
+  const loaded = hasRows ? `
+      <p class="footnote" style="margin:12px 0 6px"><span>Archivo</span> <strong>${escapeHtml(b.fileName)}</strong> <span>${b.rows.length} fila(s) de ${accounts} cuenta(s)</span>${b.skipped ? ` <span>(${b.skipped} sin monto, omitidas)</span>` : ''}</p>` : '';
+  const done = b.status === 'done' && sentOk ? `
+      <div class="ok-panel" style="margin-top:14px">
+        <strong>${sentOk} propuesta(s) enviada(s) a Google Ads.</strong>
+        <span>Google las revisa antes de aplicarlas (normalmente en menos de una hora). Cuando se aprueben, pulsa</span> <em>Revisar de nuevo</em>
+        <span>para ver el estado y «Actualizar» en la vista de Ritmo de consumo para que tome el objetivo nuevo.</span>
+      </div>` : '';
+  return `
+    ${p.simulated || b.simulated ? '<div class="ok-panel" style="margin-bottom:16px"><strong>Modo simulado.</strong> <span>Nada de lo que hagas aquí se envía a Google Ads: son cuentas y presupuestos de ejemplo.</span></div>' : ''}
+    <div class="card">
+      <h3 style="margin-top:0">Presupuestos mensuales de las cuentas vigiladas</h3>
+      <p class="footnote" style="margin-top:0"><span>Sube a Google Ads, en Facturación › Presupuestos de cuenta, el presupuesto de cada mes. Ritmo de consumo lo usa como objetivo del mes.</span>
+        <strong>Esto cambia límites de gasto reales:</strong> <span>cada fila pasa por la vista previa de Google y por tu confirmación antes de enviarse, y Google revisa cada propuesta antes de aplicarla.</span></p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px">
+        <button class="btn-outline" data-action="pbud-template" ${(p.watchlist || []).length ? '' : 'disabled'}>1. Descargar plantilla con mis cuentas</button>
+        <label class="btn-outline" style="cursor:pointer;${busy ? 'opacity:.5;pointer-events:none' : ''}">2. Subir el archivo (Excel o CSV)
+          <input type="file" id="pbud-file" accept=".csv,.xlsx,.xls" style="display:none" />
+        </label>
+        <button class="btn-accent" style="white-space:normal;max-width:100%" data-action="pbud-preview" ${hasRows && !busy ? '' : 'disabled'}>${previewed ? 'Revisar de nuevo' : '3. Revisar con Google Ads'}</button>
+        ${hasRows ? '<button class="btn-link" data-action="pbud-reset">Quitar el archivo</button>' : ''}
+        ${progress}
+      </div>
+      ${(p.watchlist || []).length ? '' : '<p class="footnote" style="margin-top:10px">Primero agrega cuentas a vigilar en la vista de Ritmo de consumo para generar la plantilla.</p>'}
+      ${b.status === 'parsing' ? '<div class="spinner" style="margin-top:12px"></div>' : ''}
+      ${b.error ? `<div class="error-panel" style="margin-top:12px">${escapeHtml(b.error)}</div>` : ''}
+      ${loaded}${summary}
+      ${hasRows ? renderPbudTable() : ''}
+      ${previewed ? `<div style="display:flex;gap:12px;align-items:center;margin-top:14px;flex-wrap:wrap">
+        <button class="btn-accent" style="white-space:normal;max-width:100%" data-action="pbud-send" ${nSel && !busy && !b.confirming ? '' : 'disabled'}>4. Enviar a Google Ads (${nSel})</button>
+        <span class="footnote">Solo se envían las filas marcadas con «Crear» o «Modificar».</span></div>` : ''}
+      ${b.confirming ? renderPbudConfirm() : ''}
+      ${done}
+    </div>
+    ${renderPbudLog()}`;
+}
+
 function renderPacingPage() {
   const p = state.pacing;
   ensurePacingStatusLoaded();
@@ -14027,7 +14360,17 @@ function renderPacingPage() {
       (falta la aprobación del developer token de Google) — estos son datos de ejemplo, no de una cuenta real.
     </div>` : '';
 
+  // Solo los administradores tienen la pestaña de presupuestos mensuales (el servidor también lo exige).
+  const viewBar = currentUser.isAdmin ? `
+    <div class="seg-control" style="margin-bottom:20px">
+      <button class="seg-btn ${p.view !== 'presupuestos' ? 'active' : ''}" data-action="pacing-view-ritmo">Ritmo de consumo</button>
+      <button class="seg-btn ${p.view === 'presupuestos' ? 'active' : ''}" data-action="pacing-view-presupuestos">Presupuestos mensuales</button>
+    </div>` : '';
+  if (currentUser.isAdmin && p.view === 'presupuestos') {
+    return `${viewBar}${renderPacingBudgets()}`;
+  }
   return `
+    ${viewBar}
     ${simulatedNotice}
     ${renderPacingMccPanel()}
     ${renderPacingAddPanel()}
@@ -20579,6 +20922,26 @@ function bindEvents() {
     state.book.compare.hotelFilter = e.target.value;
     render();
   });
+  // Ritmo de consumo → Presupuestos mensuales
+  const pbudFile = document.getElementById('pbud-file');
+  if (pbudFile) pbudFile.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) pbudLoadFile(file);
+  });
+  document.querySelectorAll('[data-pbud-pick]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const row = state.pacing.budgets.rows[Number(box.dataset.pbudPick)];
+      if (row) row.selected = box.checked;
+      state.pacing.budgets.confirming = false;
+      render();
+    });
+  });
+  const pbudPickAll = document.querySelector('[data-pbud-pick-all]');
+  if (pbudPickAll) pbudPickAll.addEventListener('change', () => {
+    state.pacing.budgets.rows.forEach((r) => { if ((r.action === 'create' || r.action === 'update') && !r.result) r.selected = pbudPickAll.checked; });
+    state.pacing.budgets.confirming = false;
+    render();
+  });
   // Ritmo de consumo
   const pacingAccountSelect = document.getElementById('pacing-account-select');
   if (pacingAccountSelect) pacingAccountSelect.addEventListener('change', (e) => {
@@ -21056,6 +21419,15 @@ function handleAction(action) {
     case 'pacing-mcc-load': loadPacingMccGroups(); break;
     case 'pacing-clear-watchlist': clearPacingWatchlist(); break;
     case 'pacing-refresh': loadPacingRows(true); break;
+    case 'pacing-view-ritmo': setPacingView('ritmo'); break;
+    case 'pacing-view-presupuestos': setPacingView('presupuestos'); break;
+    case 'pbud-template': downloadPbudTemplate(); break;
+    case 'pbud-preview': runPbudPreview(); break;
+    case 'pbud-send': state.pacing.budgets.confirming = true; render(); break;
+    case 'pbud-send-cancel': state.pacing.budgets.confirming = false; render(); break;
+    case 'pbud-send-confirm': applyPbud(); break;
+    case 'pbud-log-refresh': loadPbudLog(); break;
+    case 'pbud-reset': { const b = state.pacing.budgets; b.rows = []; b.status = 'idle'; b.fileName = ''; b.error = null; b.confirming = false; b.skipped = 0; render(); break; }
     case 'pacing-month-current': state.pacing.monthFrom = ''; state.pacing.monthTo = ''; loadPacingRows(); break;
     case 'pacing-campaigns-close': closePacingCampaignsModal(); break;
     case 'pacing-budget-edit-preview': adjustPacingCampaignBudget(true); break;

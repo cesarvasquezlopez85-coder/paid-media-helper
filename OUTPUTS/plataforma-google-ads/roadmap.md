@@ -9,6 +9,7 @@ Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y 
 - **Campañas abierta a todos** (2026-11-18, con pausar, activar y presupuesto), con «Dónde invertir» (7/14/30 días, ROAS, CPA %, veredicto, flechas de orden y botón Proyectar) y la evolución de keywords.
 - **Idioma español/inglés** (solo super admin): interruptor, traducción central por diccionario y la IA que responde en el idioma elegido.
 - **Anuncios nuevos** (Función 19; administradores desde 2026-11-23): anuncios adaptables pausados por plantilla en hasta 40 cuentas de un MCC, activar/pausar/eliminar/etiquetar por etiqueta (a mano y programado), hotel e idioma a mano cuando el nombre de la campaña no los trae, y **Performance Max** (grupos de recursos pausados, textos con IA, copiar temas, audiencia y videos, activar/pausar/programar y fotos de grupos).
+- **Presupuestos mensuales** (2026-11-30, administradores y super admin; **probado en local y con validación real, pendiente de publicar y de prueba de escritura real**): pestaña dentro de Ritmo de consumo para subir los presupuestos de cada mes a Google Ads (Facturación) desde un Excel/CSV, con vista previa de Google y confirmación. Ver Función 13 en `Resumen_Proyecto.md`.
 - **Cuota de Google Ads:** aviso claro con el tiempo de espera, bloqueo local de lecturas, reintentos del programador, **contador de uso por sección, usuario y hora** y Administración en tres pestañas (Usuarios y accesos, Uso de Google Ads, Uso de la IA; las dos de uso solo para super admin). Ritmo de consumo hace una consulta de gasto por cuenta, con caché de 30 min y botón «Actualizar».
 
 **Decisiones tomadas**
@@ -24,6 +25,7 @@ Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y 
 5. Conexiones de solo lectura (GA4, Tag Manager, Search Console, BigQuery): ejecutar la autorización.
 6. Los pendientes de la lista del 2026-10-20 que no estén tachados siguen vigentes (Auditoría, Hoteles, Audiencias, dominio propio, pruebas con datos reales).
 7. Documentación de traspaso: `Guia_colaborador.md` y `Checklist_colaborador.md` explican cómo seguir desde otra cuenta de Claude o computador.
+8. **Presupuestos mensuales:** publicar (tras el visto bueno), prueba real en una cuenta de prueba que indique la persona dueña (crear el presupuesto de un mes futuro y eliminarlo antes de que empiece) y decidir qué hacer con las ~78 cuentas de hotel con presupuestos anuales, de otro rango o sin fecha de fin, que hoy quedan bloqueadas (opción: terminar el presupuesto largo en un límite de mes y crear los mensuales).
 
 ## Versión: V4 (2026-11-03)
 La app está en V4 — el sidebar ya lo dice. Las novedades de la V4 (diseño Roiba para todos, 66 reglas en la auditoría, más herramientas de IA Max, análisis con IA para todos y copys con IA) están en `Resumen_Proyecto.md`, sección "Versión V4". Lo que sigue es el detalle de la V3:

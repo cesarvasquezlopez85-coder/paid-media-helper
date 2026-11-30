@@ -194,6 +194,10 @@ MAX_REQUEST_BYTES = 48 * 1024 * 1024  # las imágenes de Performance Max viajan 
 # Los anuncios tienen su propio tope de escrituras (una por cuenta): una tanda de 40 cuentas cabe con margen y el resto de
 # escrituras de la plataforma sigue con WRITE_RATE_LIMIT.
 AD_WRITE_RATE_LIMIT = (60, 60)
+# Presupuestos mensuales de cuenta (Ritmo de consumo): filas por petición (el navegador parte los archivos grandes en tandas) y
+# tope de propuestas enviadas a Google por usuario y minuto. Cada propuesta es una escritura real de Google Ads.
+BUDGET_MAX_ROWS = 30
+BUDGET_WRITE_RATE_LIMIT = (60, 60)
 # Anuncios nuevos por plantilla: tope de anuncios por cuenta y por tanda, y tamaño de una plantilla guardada.
 AD_BULK_MAX_PER_ACCOUNT = 300
 AD_BULK_MAX_TOTAL = 1500
@@ -502,6 +506,22 @@ def init_db():
                 campaign_name TEXT,
                 old_budget REAL,
                 new_budget REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS account_budget_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at REAL NOT NULL,
+                user_id INTEGER,
+                customer_id TEXT NOT NULL,
+                month TEXT NOT NULL,
+                action TEXT NOT NULL,
+                old_limit REAL,
+                new_limit REAL NOT NULL,
+                currency TEXT,
+                proposal TEXT
             )
             """
         )
@@ -925,6 +945,19 @@ def store_campaign_budget_change(user_id, customer_id, campaign_id, campaign_nam
             "INSERT INTO campaign_budget_log (created_at, user_id, customer_id, campaign_id, campaign_name, old_budget, new_budget) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (time.time(), user_id, str(customer_id), str(campaign_id), (campaign_name or "")[:200], old_budget, new_budget),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def store_account_budget_change(user_id, customer_id, month, action, old_limit, new_limit, currency, proposal):
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO account_budget_log (created_at, user_id, customer_id, month, action, old_limit, new_limit, currency, proposal) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (time.time(), user_id, str(customer_id), month, action, old_limit, new_limit, (currency or "")[:8], (proposal or "")[:200]),
         )
         conn.commit()
     finally:
@@ -1529,6 +1562,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_pacing_account_campaigns(parse_qs(parsed.query))
             return
 
+        if path == "/api/google-ads/monthly-budgets/log":
+            if not self._require_ads_json():
+                return
+            self._handle_monthly_budgets_log()
+            return
+
         if path == "/api/bigquery/explore":
             self._handle_bigquery_explore(parse_qs(parsed.query))
             return
@@ -1879,6 +1918,15 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._require_auth_json():
                 return
             self._handle_pacing_campaign_budget_adjust(payload)
+        elif path == "/api/google-ads/monthly-budgets/preview":
+            # Presupuestos mensuales de cuenta: administradores y super admins (cambian límites de gasto reales).
+            if not self._require_ads_json():
+                return
+            self._handle_monthly_budgets_preview(payload)
+        elif path == "/api/google-ads/monthly-budgets/apply":
+            if not self._require_ads_json():
+                return
+            self._handle_monthly_budgets_apply(payload)
         elif path == "/api/google-ads/negative-keywords":
             if not self._require_auth_json():
                 return
@@ -3102,6 +3150,134 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(400, {"error": str(e)})
         except Exception as e:  # noqa: BLE001
             self._send_google_ads_error(e)
+
+    # --- Presupuestos mensuales de cuenta (Ritmo de consumo → pestaña «Presupuestos mensuales») ---------------------------
+    def _monthly_budget_rows(self, payload, user):
+        """Valida las filas del cuerpo: devuelve (filas válidas por cuenta, filas con error). Una fila: customer_id, month, amount."""
+        rows = payload.get("rows")
+        if not isinstance(rows, list) or not rows:
+            self._send_json(400, {"error": "Faltan las filas (rows)."})
+            return None
+        if len(rows) > BUDGET_MAX_ROWS:
+            self._send_json(400, {"error": f"Máximo {BUDGET_MAX_ROWS} filas por envío."})
+            return None
+        simulated = not google_ads_client.is_configured()
+        good, bad, seen = [], [], set()
+        for raw in rows:
+            raw = raw if isinstance(raw, dict) else {}
+            cid = re.sub(r"[\s-]", "", str(raw.get("customer_id") or ""))
+            month = str(raw.get("month") or "").strip()
+            entry = {"customer_id": cid, "month": month, "amount": raw.get("amount"), "idx": raw.get("idx")}
+            try:
+                if not cid.isdigit():
+                    raise ValueError("El ID de la cuenta no es válido.")
+                google_ads_client.mb_month_bounds(month)
+                entry["amount"] = google_ads_client.mb_parse_amount(raw.get("amount"))
+                if (cid, month) in seen:
+                    raise ValueError("Esa cuenta y ese mes aparecen más de una vez.")
+                seen.add((cid, month))
+                if not simulated and not self._user_can_access_account(user, cid):
+                    raise ValueError("No tienes acceso a esta cuenta de Google Ads.")
+            except ValueError as e:
+                bad.append({**entry, "action": "blocked", "reason": str(e), "invalid": True})
+                continue
+            entry["expected_action"] = str(raw.get("action") or "")
+            try:
+                entry["expected_current_limit"] = float(raw["current_limit"]) if raw.get("current_limit") not in (None, "") else None
+            except (TypeError, ValueError):
+                entry["expected_current_limit"] = None
+            good.append(entry)
+        return good, bad
+
+    def _handle_monthly_budgets_preview(self, payload):
+        user = self._get_current_user()
+        parsed = self._monthly_budget_rows(payload, user)
+        if parsed is None:
+            return
+        good, bad = parsed
+        simulated = not google_ads_client.is_configured()
+        by_account = {}
+        for r in good:
+            by_account.setdefault(r["customer_id"], []).append(r)
+
+        def work(cid):
+            items = [(r["month"], r["amount"]) for r in by_account[cid]]
+            try:
+                if simulated:
+                    plans = google_ads_client.simulated_preview_monthly_budgets(cid, items)
+                else:
+                    plans = google_ads_client.preview_monthly_budgets(cid, items)
+                for plan, r in zip(plans, by_account[cid]):
+                    plan["idx"] = r["idx"]
+                return cid, plans, None
+            except ValueError as e:
+                return cid, None, str(e)
+            except Exception as e:  # noqa: BLE001
+                print(f"[google-ads-error] presupuestos mensuales (vista previa): {' '.join(str(e).split())[:300]}", flush=True)
+                return cid, None, google_ads_client._mb_google_message(e)
+
+        results = list(bad)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for cid, plans, error in pool.map(work, list(by_account)):
+                if error:
+                    results.extend({**r, "action": "blocked", "reason": error, "invalid": True} for r in by_account[cid])
+                else:
+                    results.extend(plans)
+        self._send_json(200, {"rows": results, "simulated": simulated})
+
+    def _handle_monthly_budgets_apply(self, payload):
+        user = self._get_current_user()
+        parsed = self._monthly_budget_rows(payload, user)
+        if parsed is None:
+            return
+        good, bad = parsed
+        simulated = not google_ads_client.is_configured()
+        results = [{**r, "status": "error", "message": r["reason"]} for r in bad]
+        # Las propuestas de una cuenta van en orden de mes y de una en una (Google acepta una por petición).
+        for r in sorted(good, key=lambda x: (x["customer_id"], x["month"])):
+            out = {"customer_id": r["customer_id"], "month": r["month"], "amount": r["amount"], "idx": r["idx"]}
+            if not _write_limiter.allow(f"user:{user['id']}:budgets", *BUDGET_WRITE_RATE_LIMIT):
+                results.append({**out, "status": "error", "message": "Demasiadas escrituras seguidas: espera un minuto y vuelve a enviar esta fila."})
+                continue
+            try:
+                if simulated:
+                    plan = google_ads_client.simulated_apply_monthly_budget(
+                        r["customer_id"], r["month"], r["amount"], r["expected_action"], r["expected_current_limit"])
+                else:
+                    plan = google_ads_client.apply_monthly_budget(
+                        r["customer_id"], r["month"], r["amount"], r["expected_action"], r["expected_current_limit"])
+            except ValueError as e:
+                results.append({**out, "status": "error", "message": str(e)})
+                continue
+            except Exception as e:  # noqa: BLE001
+                print(f"[google-ads-error] presupuestos mensuales (envío): {' '.join(str(e).split())[:300]}", flush=True)
+                results.append({**out, "status": "error", "message": google_ads_client._mb_google_message(e)})
+                continue
+            try:
+                store_account_budget_change(user["id"], r["customer_id"], r["month"], plan["action"], plan["current_limit"],
+                                            plan["amount"], plan["currency"], plan.get("proposal"))
+            except Exception as e:  # noqa: BLE001 — la propuesta ya se envió: un fallo del registro no debe ocultarlo
+                print(f"[budget-log] no se pudo guardar el registro: {' '.join(str(e).split())[:200]}", flush=True)
+            results.append({**out, "status": "sent", "action": plan["action"], "currency": plan["currency"],
+                            "previous": plan["current_limit"], "proposal": plan.get("proposal") or ""})
+        self._send_json(200, {"rows": results, "simulated": simulated})
+
+    def _handle_monthly_budgets_log(self):
+        conn = get_db()
+        try:
+            rows = conn.execute(
+                """
+                SELECT l.created_at, u.username, l.customer_id, l.month, l.action, l.old_limit, l.new_limit, l.currency
+                FROM account_budget_log l LEFT JOIN users u ON u.id = l.user_id
+                ORDER BY l.created_at DESC, l.id DESC LIMIT 60
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+        self._send_json(200, {"log": [
+            {"created_at": r["created_at"], "username": r["username"] or "", "customer_id": r["customer_id"], "month": r["month"],
+             "action": r["action"], "old_limit": r["old_limit"], "new_limit": r["new_limit"], "currency": r["currency"] or ""}
+            for r in rows]})
 
     # Diagnóstico de BigQuery (solo administradores): sin parámetros prueba la
     # conexión y lista datasets; con `dataset` lista sus tablas; con `dataset`
