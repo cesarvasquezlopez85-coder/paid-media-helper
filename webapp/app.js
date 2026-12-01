@@ -1046,7 +1046,7 @@ function renderSeguridadBody() {
         <h3 style="margin-top:0">Doble autenticación activa</h3>
         <p class="pbud-note"><span>Activada el</span> <span>${fmtDateTime(info.enabled_at)}</span></p>
         <p class="pbud-note"><span>Códigos de recuperación disponibles:</span> <strong>${Number(info.recovery_left)}</strong></p>
-        ${info.required ? '<p class="pbud-note">Tu rol exige doble autenticación, por eso no se puede desactivar.</p>' : ''}
+        ${info.required ? '<p class="pbud-note">La doble autenticación es obligatoria en tu cuenta, por eso no se puede desactivar.</p>' : ''}
         <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
           <button class="btn-outline" data-action="twofa-reauth-phone">Cambiar de teléfono</button>
           <button class="btn-outline" data-action="twofa-reauth-recovery">Generar códigos de recuperación nuevos</button>
@@ -1059,7 +1059,7 @@ function renderSeguridadBody() {
     <div class="card table-panel" style="max-width:560px">
       <h3 style="margin-top:0">Doble autenticación desactivada</h3>
       <p class="pbud-note">Al iniciar sesión, además de tu contraseña se pedirá un código de 6 dígitos de tu app autenticadora. Protege tu cuenta aunque alguien llegue a conocer tu contraseña.</p>
-      ${info.required ? '<p class="pbud-note"><strong>Tu rol exige doble autenticación:</strong> <span>actívala para seguir usando la plataforma.</span></p>' : ''}
+      ${info.required ? '<p class="pbud-note"><strong>La doble autenticación es obligatoria en tu cuenta:</strong> <span>actívala para seguir usando la plataforma.</span></p>' : ''}
       <div style="margin-top:16px"><button class="btn-accent" data-action="twofa-start">Activar</button></div>
     </div>`;
 }
@@ -1070,7 +1070,7 @@ function renderForceTwofaPanel() {
     <div class="page-header">
       <div>
         <h1 class="page-title">Activa la doble autenticación</h1>
-        <p class="page-caption">Por tu rol, la plataforma exige un código de verificación además de la contraseña. Actívala ahora para continuar.</p>
+        <p class="page-caption">La plataforma exige un código de verificación además de la contraseña. Actívala ahora para continuar.</p>
       </div>
     </div>
     ${renderSeguridadBody()}`;
@@ -14674,7 +14674,7 @@ function renderAdminPage() {
           : `<button class="btn-outline xs" data-admin-reset-password="${u.id}" data-admin-reset-username="${escapeHtml(u.username)}">Restablecer contraseña</button>${u.totp_enabled ? ` <button class="btn-outline xs" data-admin-reset-2fa="${u.id}" data-admin-reset-username="${escapeHtml(u.username)}">Quitar 2FA</button>` : ''}`;
       const twofaCell = u.totp_enabled
         ? '<span class="delta-badge good">Activa</span>'
-        : ((u.is_admin || u.is_super_admin) ? '<span class="delta-badge bad">Pendiente</span>' : '<span class="footnote">—</span>');
+        : (u.twofa_required ? '<span class="delta-badge bad">Pendiente</span>' : '<span class="footnote">—</span>');
       const adminCell = u.is_super_admin
         ? '<span class="footnote">Siempre administrador</span>'
         : isSelf

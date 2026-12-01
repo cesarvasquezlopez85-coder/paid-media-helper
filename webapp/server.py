@@ -121,6 +121,10 @@ SUPER_ADMIN_USERNAMES = {u.strip().lower() for u in os.environ.get("PMH_SUPER_AD
 # Usuarios a los que se les quita la doble autenticación en el próximo arranque (salida de emergencia; ver init_db).
 # Se usa solo si alguien se quedó sin su teléfono ni códigos y no hay otro super admin que pueda quitársela; la
 # variable debe retirarse de Railway después del reingreso, o la 2FA se borraría en cada reinicio.
+# Con PMH_2FA_REQUIRE_ALL=1 la doble autenticación es obligatoria para TODOS los usuarios, no solo para
+# administradores y super admin. Apagada por defecto: se enciende y se apaga desde Railway sin tocar código
+# (al apagarla, quien ya activó su 2FA la conserva; solo deja de exigirse a quien no la tiene).
+TWOFA_REQUIRE_ALL = os.environ.get("PMH_2FA_REQUIRE_ALL", "").strip().lower() in ("1", "true", "si", "sí", "yes")
 TWOFA_EMERGENCY_RESET = {u.strip().lower() for u in os.environ.get("PMH_2FA_EMERGENCY_RESET", "").split(",") if u.strip()}
 
 
@@ -2422,13 +2426,15 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         google_ads_client.set_usage_user(row["id"])
         is_admin = bool(row["is_admin"])
-        required = twofa.configured() and (is_admin or row["username"].lower() in SUPER_ADMIN_USERNAMES)
+        required = twofa.configured() and (
+            TWOFA_REQUIRE_ALL or is_admin or row["username"].lower() in SUPER_ADMIN_USERNAMES
+        )
         return {
             "id": row["id"], "username": row["username"], "is_admin": is_admin,
             "must_change_password": bool(row["must_change_password"]),
             "language": row["language"] if row["language"] in SUPPORTED_LANGUAGES else None,
             "totp_enabled": bool(row["totp_enabled"]),
-            # Administradores y super admin deben tener 2FA (si el servidor tiene PMH_2FA_KEY).
+            # Administradores y super admin deben tener 2FA (y todos, con PMH_2FA_REQUIRE_ALL), si hay PMH_2FA_KEY.
             "twofa_required": required,
             "must_setup_2fa": required and not bool(row["totp_enabled"]),
         }
@@ -2638,6 +2644,9 @@ class Handler(SimpleHTTPRequestHandler):
             {
                 "id": r["id"], "username": r["username"], "created_at": r["created_at"],
                 "last_login_at": r["last_login_at"], "totp_enabled": bool(r["totp_enabled"]),
+                "twofa_required": twofa.configured() and (
+                    TWOFA_REQUIRE_ALL or bool(r["is_admin"]) or r["username"].lower() in SUPER_ADMIN_USERNAMES
+                ),
                 "is_admin": bool(r["is_admin"]), "is_super_admin": r["username"].lower() in SUPER_ADMIN_USERNAMES,
             }
             for r in rows
@@ -3213,7 +3222,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not user or not self._twofa_setup_allowed(user):
             return
         if user["twofa_required"]:
-            self._send_json(403, {"error": "Tu rol exige doble autenticación, así que no se puede desactivar. Si cambiaste de teléfono, usa «Cambiar de teléfono»."})
+            self._send_json(403, {"error": "La doble autenticación es obligatoria en tu cuenta, así que no se puede desactivar. Si cambiaste de teléfono, usa «Cambiar de teléfono»."})
             return
         if not user["totp_enabled"]:
             self._send_json(400, {"error": "La doble autenticación no está activada."})

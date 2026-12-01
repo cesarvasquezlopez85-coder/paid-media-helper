@@ -27,7 +27,7 @@ Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y 
 6. Los pendientes de la lista del 2026-10-20 que no estén tachados siguen vigentes (Auditoría, Hoteles, Audiencias, dominio propio, pruebas con datos reales).
 7. Documentación de traspaso: `Guia_colaborador.md` y `Checklist_colaborador.md` explican cómo seguir desde otra cuenta de Claude o computador.
 8. **Presupuestos mensuales:** confirmar que Google aprobó las propuestas enviadas y que Ritmo de consumo toma el objetivo nuevo tras «Actualizar», probar un UPDATE real (con visto bueno) y decidir qué hacer con las ~78 cuentas de hotel con presupuestos anuales, de otro rango o sin fecha de fin, que hoy quedan bloqueadas (opción: terminar el presupuesto largo en un límite de mes y crear los mensuales).
-9. **Doble autenticación:** que cada administrador la active y guarde sus códigos de recuperación; después, comprobar en producción el uso de un código de recuperación y «Quitar 2FA» desde Administración. No cambiar `PMH_2FA_KEY`.
+9. **Doble autenticación:** decidir cuándo encender `PMH_2FA_REQUIRE_ALL=1` (código ya listo, apagado por defecto, sin publicar): la haría obligatoria para los 10 usuarios no administradores. Antes, correo de aviso y que cada administrador la active y guarde sus códigos de recuperación; después, comprobar en producción el uso de un código de recuperación y «Quitar 2FA» desde Administración. No cambiar `PMH_2FA_KEY`.
 
 ## Versión: V4 (2026-11-03)
 La app está en V4 — el sidebar ya lo dice. Las novedades de la V4 (diseño Roiba para todos, 66 reglas en la auditoría, más herramientas de IA Max, análisis con IA para todos y copys con IA) están en `Resumen_Proyecto.md`, sección "Versión V4". Lo que sigue es el detalle de la V3:
