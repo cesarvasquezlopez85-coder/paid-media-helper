@@ -5039,8 +5039,8 @@ class Handler(SimpleHTTPRequestHandler):
                            "asset_group_id": r.get("asset_group_id"), "url": r.get("url"), "signals": r.get("signals"), "videos": r.get("videos"), "_r": r}
             except Exception as e:  # noqa: BLE001 — un fallo en una campaña no debe frenar a las demás
                 if not isinstance(e, ValueError):
-                    print(f"[google-ads-error] pmax-create {' '.join(str(e).split())[:300]}", flush=True)
-                return i, {"customer_id": acc["customer_id"], "ok": False, "error": google_ads_client.google_error_text(e)}
+                    print(f"[google-ads-error] pmax-create {google_ads_client.google_error_text(e, limit=1200, detailed=True)}", flush=True)
+                return i, {"customer_id": acc["customer_id"], "ok": False, "error": google_ads_client.google_error_text(e, limit=900, detailed=True)}
 
         def run_account(indices):
             # Las campañas de una misma cuenta van una tras otra: comparten las mismas imágenes y no deben crearse a la vez.

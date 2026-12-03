@@ -2306,9 +2306,11 @@ def url_host(url):
     return host[4:] if host.startswith("www.") else host
 
 
-def google_error_text(exc, limit=260):
+def google_error_text(exc, limit=260, detailed=False):
     """Mensaje legible de un error de la API de Google Ads (sin ids ni datos de la cuenta): toma los textos de
-    los errores del JSON de la respuesta. Para errores propios (ValueError) devuelve el texto tal cual."""
+    los errores del JSON de la respuesta. Para errores propios (ValueError) devuelve el texto tal cual.
+    Con `detailed=True` (Performance Max) muestra TODOS los mensajes distintos, con cuántas veces se repiten, el tema de
+    política y el texto que lo motivó; los avisos «not enough» van al final porque suelen ser consecuencia de los demás."""
     detail = str(exc)
     if isinstance(exc, ValueError):
         return detail[:limit]
@@ -2320,17 +2322,38 @@ def google_error_text(exc, limit=260):
     if match:
         try:
             body = json.loads(match.group(1)).get("error", {})
-            for d in body.get("details", []) or []:
-                for e in d.get("errors", []) or []:
-                    msg = " ".join(str(e.get("message") or "").split())
-                    if msg and msg not in messages:
-                        messages.append(msg)
+            if detailed:
+                found = {}
+                for d in body.get("details", []) or []:
+                    for e in d.get("errors", []) or []:
+                        msg = " ".join(str(e.get("message") or "").split())
+                        if not msg:
+                            continue
+                        entry = found.setdefault(msg, {"n": 0, "topics": []})
+                        entry["n"] += 1
+                        for t in ((e.get("details") or {}).get("policyFindingDetails") or {}).get("policyTopicEntries") or []:
+                            texts = [x for ev in t.get("evidences") or [] for x in ((ev.get("textList") or {}).get("texts") or [])]
+                            label = f"{t.get('topic', '')} ({t.get('type', '')})" + (f" por «{'», «'.join(texts)[:60]}»" if texts else "")
+                            if label not in entry["topics"]:
+                                entry["topics"].append(label)
+                ordered = sorted(found.items(), key=lambda kv: "is not enough" in kv[0])
+                for msg, entry in ordered:
+                    text = msg + (f" (×{entry['n']})" if entry["n"] > 1 else "")
+                    if entry["topics"]:
+                        text += " [" + "; ".join(entry["topics"][:3]) + "]"
+                    messages.append(text)
+            else:
+                for d in body.get("details", []) or []:
+                    for e in d.get("errors", []) or []:
+                        msg = " ".join(str(e.get("message") or "").split())
+                        if msg and msg not in messages:
+                            messages.append(msg)
             if not messages and body.get("message"):
                 messages.append(" ".join(str(body["message"]).split()))
         except (ValueError, AttributeError):
             pass
     if messages:
-        return ("Google Ads rechazó el anuncio: " + " · ".join(messages[:2]))[:limit]
+        return ("Google Ads rechazó el anuncio: " + " · ".join(messages if detailed else messages[:2]))[:limit]
     if "No se pudo conectar" in detail:
         return "No se pudo conectar con Google Ads. Intenta de nuevo."
     return "Google Ads no aceptó la solicitud. Revisa los datos e intenta de nuevo."
