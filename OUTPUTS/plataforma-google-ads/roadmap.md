@@ -21,7 +21,7 @@ Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y 
 **Pendientes**
 1. Pedir acceso **Estándar** a la API de Google Ads (la cuota Básica se agotó el 26 y el 27 de noviembre).
 2. Verificar en producción, en el próximo 429, el aviso, el bloqueo local y los reintentos del programador; reprogramar las programaciones que fallaron.
-3. Notas «verificado en producción» de Performance Max (fotos de grupos, subpestañas, varias campañas, copiar temas y audiencia, textos con IA).
+3. Notas «verificado en producción» de Performance Max (fotos de grupos, subpestañas, varias campañas, copiar temas y audiencia, textos con IA). (La imagen repetida en dos espacios y los errores completos de Google ya quedaron verificados el 2026-12-03.)
 4. Prueba real de creación de grupos de recursos de Performance Max (con visto bueno explícito y cuenta de prueba).
 5. Conexiones de solo lectura (GA4, Tag Manager, Search Console, BigQuery): ejecutar la autorización.
 6. Los pendientes de la lista del 2026-10-20 que no estén tachados siguen vigentes (Auditoría, Hoteles, Audiencias, dominio propio, pruebas con datos reales).
