@@ -35,6 +35,7 @@ https://developers.google.com/google-ads/api/fields/latest/metrics.
 import calendar
 import datetime
 import base64
+import hashlib
 import json
 import struct
 import os
@@ -3106,12 +3107,20 @@ def _pmax_operations(customer_id, campaign_id, name, url, business_name, heads, 
     for field, texts in groups:
         for t in texts:
             links.append((field, text_asset(t)))
+    # Google reconoce las imágenes por su contenido: la misma imagen en dos espacios (p. ej. la cuadrada también como logo) no puede
+    # crearse dos veces con nombres distintos («Duplicate assets across mutates cannot have different asset level fields»). Se crea
+    # UNA vez y se vincula a cada espacio; en el mismo espacio no se vincula dos veces.
+    image_assets = {}
     for n, img in enumerate(images, 1):
         if brand_guidelines and img["field"] in ("LOGO", "LANDSCAPE_LOGO"):
             continue
-        rn = tmp("assets")
-        ops.append({"assetOperation": {"create": {"resourceName": rn, "name": f"{name} · {img['kind']} {n}"[:120], "imageAsset": {"data": img["data"]}}}})
-        links.append((img["field"], rn))
+        key = hashlib.sha256(img["data"].encode("ascii")).hexdigest()
+        if key not in image_assets:
+            rn = tmp("assets")
+            image_assets[key] = rn
+            ops.append({"assetOperation": {"create": {"resourceName": rn, "name": f"{name} · {img['kind']} {n}"[:120], "imageAsset": {"data": img["data"]}}}})
+        if (img["field"], image_assets[key]) not in links:
+            links.append((img["field"], image_assets[key]))
     for vid in video_ids:
         rn = tmp("assets")
         ops.append({"assetOperation": {"create": {"resourceName": rn, "youtubeVideoAsset": {"youtubeVideoId": vid}}}})
