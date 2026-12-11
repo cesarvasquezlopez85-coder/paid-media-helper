@@ -1745,7 +1745,7 @@ function mountCharts() {
   if (state.page === 'rendimiento') mountRendCharts();
   else if (state.page === 'roas') mountRoasCharts();
   else if (state.page === 'keywordplanner') mountKeywordPlannerCharts();
-  else if (state.page === 'campanas') { mountCampanaCharts(); mountCampanaKwCharts(); }
+  else if (state.page === 'campanas') { mountCampanaCharts(); mountCampanaKwCharts(); mountCampanaChannelsChart(); }
   else if (state.page === 'audiencias') mountAudienciasCharts();
 }
 
@@ -15798,9 +15798,16 @@ function renderCampanasPage() {
 let campanaExportMode = false;
 
 const CAMPANA_TABS = [
-  ['resumen', 'Resumen'], ['graficas', 'Gráficas'], ['grupos', 'Grupos y regiones'], ['segmentos', 'Segmentos'],
+  ['resumen', 'Resumen'], ['graficas', 'Gráficas'], ['grupos', 'Grupos y regiones'], ['canales', 'Canales'], ['segmentos', 'Segmentos'],
   ['palabras', 'Palabras clave'], ['posicion', 'Posición en la subasta'], ['cambios', 'Cambios'],
 ];
+
+// Pestañas que solo existen para ciertos tipos de campaña: «Canales» (desglose por canal de Google) es solo de Performance Max.
+function campanaTabApplies(tab, row) {
+  if (tab === 'canales') return row.channel_type === 'PERFORMANCE_MAX';
+  if (tab === 'palabras') return row.channel_type === 'SEARCH';
+  return true;
+}
 
 function emptyCampanaPart() { return { status: 'idle', error: null, data: null }; }
 
@@ -15809,7 +15816,7 @@ function emptyCampanaDetail(token) {
   return {
     key: null, token, tab: 'resumen', exporting: false, exportError: null,
     status: 'idle', error: null, days: [], currency: '', simulated: false,
-    breakdown: emptyCampanaPart(), ctx: emptyCampanaPart(), seg: emptyCampanaPart(), kw: emptyCampanaPart(), pos: emptyCampanaPart(),
+    breakdown: emptyCampanaPart(), chan: emptyCampanaPart(), chanMetric: 'cost', ctx: emptyCampanaPart(), seg: emptyCampanaPart(), kw: emptyCampanaPart(), pos: emptyCampanaPart(),
     kwd: emptyCampanaPart(), kwdDays: 30, kwdHidden: [], // evolución de las palabras clave principales: ventana (7/14/30) y las ocultas en la leyenda
   };
 }
@@ -15900,6 +15907,7 @@ function ensureCampanaTab(tab) {
   if (tab === 'resumen' || tab === 'cambios') loadCampanaPart('ctx', '/api/google-ads/campaign-insight', { view: 'context' });
   else if (tab === 'graficas') { loadCampanaDaily(); loadCampanaPart('ctx', '/api/google-ads/campaign-insight', { view: 'context' }); }
   else if (tab === 'grupos') loadCampanaPart('breakdown', '/api/google-ads/campaign-breakdown', { channel_type: row.channel_type });
+  else if (tab === 'canales' && row.channel_type === 'PERFORMANCE_MAX') loadCampanaPart('chan', '/api/google-ads/campaign-insight', { view: 'channels' });
   else if (tab === 'segmentos') loadCampanaPart('seg', '/api/google-ads/campaign-insight', { view: 'segments' });
   else if (tab === 'palabras' && row.channel_type === 'SEARCH') {
     loadCampanaPart('kw', '/api/google-ads/campaign-insight', { view: 'keywords' });
@@ -16307,6 +16315,67 @@ function renderCampanaSegmentsTab(row, cur) {
   });
 }
 
+// ---- Canales (solo Performance Max) ----
+// Etiquetas de `segments.ad_network_type`. CONTENT es la Red de Display; MIXED es la parte que Google no atribuye a un canal;
+// CROSS_NETWORK aparece en fechas anteriores a que Google activara el desglose por canal en la API.
+const CAMPANA_CHANNEL_ES = {
+  SEARCH: 'Búsqueda de Google', SEARCH_PARTNERS: 'Socios de búsqueda', CONTENT: 'Display', YOUTUBE: 'YouTube', DISCOVER: 'Discover',
+  GMAIL: 'Gmail', MAPS: 'Maps', GOOGLE_TV: 'Google TV', MIXED: 'Mixto (sin canal asignado)', CROSS_NETWORK: 'Entre redes (sin desglose)',
+  UNKNOWN: 'Desconocido', UNSPECIFIED: 'Sin especificar',
+};
+// Mismos colores que la gráfica «Channel performance over time» de Google Ads, para reconocer cada canal a simple vista.
+const CAMPANA_CHANNEL_COLORS = {
+  SEARCH: '#4285f4', YOUTUBE: '#ea4335', MAPS: '#a142f4', DISCOVER: '#f538a0', CONTENT: '#34a853', GMAIL: '#fbbc04',
+  SEARCH_PARTNERS: '#1a56c4', GOOGLE_TV: '#12b5cb', MIXED: '#9aa3b2', CROSS_NETWORK: '#c9a227',
+};
+const campanaChannelColor = (key) => CAMPANA_CHANNEL_COLORS[key] || '#6b7280';
+const CAMPANA_CHANNEL_METRICS = [['cost', 'Gasto'], ['impressions', 'Impresiones'], ['clicks', 'Clics'], ['conversions', 'Conversiones']];
+
+function renderCampanaChannelsTab(row, cur) {
+  if (row.channel_type !== 'PERFORMANCE_MAX') {
+    return `<div class="card state-panel idle"><p>El desglose por canal solo existe en campañas de Performance Max. Esta es una campaña de ${escapeHtml(campanasTypeLabel(row.channel_type))}.</p></div>`;
+  }
+  return campanaPartHtml(state.campanas.detail.chan, 'el rendimiento por canal', (data) => {
+    const list = (data && data.current) || [];
+    const prev = (data && data.previous) || null;
+    const totalCost = list.reduce((a, x) => a + x.cost, 0);
+    const totalConv = list.reduce((a, x) => a + x.conversions, 0);
+    const label = (k) => CAMPANA_CHANNEL_ES[k] || campanaEnumText(k);
+    const pct = (v, total) => (total > 0 ? ((v / total) * 100).toFixed(0) + '%' : 'N/D');
+    const rows = list.map((x) => `
+      <tr>
+        <td style="min-width:170px"><strong>${escapeHtml(label(x.key))}</strong></td>
+        <td>${pct(x.cost, totalCost)}</td>
+        <td>${pct(x.conversions, totalConv)}</td>
+        ${campanaKpiCells(x, cur, prev ? (prev[x.key] || null) : undefined)}
+      </tr>`).join('');
+    const bar = totalCost > 0 ? `
+      <div style="display:flex;height:16px;border-radius:8px;overflow:hidden;margin:2px 0 8px;background:#eef0f4">
+        ${list.filter((x) => x.cost > 0).map((x) => `<div title="${escapeHtml(label(x.key))}" style="width:${((x.cost / totalCost) * 100).toFixed(2)}%;background:${campanaChannelColor(x.key)}"></div>`).join('')}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px">
+        ${list.filter((x) => x.cost > 0).map((x) => `<span class="field-hint" style="margin:0"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:${campanaChannelColor(x.key)}"></span><span>${escapeHtml(label(x.key))}</span> <span>${pct(x.cost, totalCost)}</span></span>`).join('')}
+      </div>` : '';
+    const prevErr = data && data.errors && data.errors.previous ? campanaErrorPanel(data.errors.previous) : '';
+    const hasCross = list.some((x) => x.key === 'CROSS_NETWORK');
+    const crossNote = hasCross
+      ? '<p class="field-hint" style="margin:8px 0 0;color:#a86a00"><strong>Entre redes (sin desglose):</strong> parte del rango es anterior a que Google entregara el desglose por canal; esas fechas no se pueden separar.</p>'
+      : '';
+    const d = state.campanas.detail;
+    const metricBtns = `<div class="seg-control">${CAMPANA_CHANNEL_METRICS.map(([k, lab]) => `<button class="seg-btn ${d.chanMetric === k ? 'active' : ''}" data-camp-chan-metric="${k}">${lab}</button>`).join('')}</div>`;
+    const dates = (data && data.daily && data.daily.dates) || [];
+    const chart = dates.length && list.length
+      ? campanaSection('Evolución por canal',
+        `<div style="margin:0 0 10px">${metricBtns}</div><div style="height:300px"><canvas id="camp-chart-chan"></canvas></div>`,
+        'Cómo se reparte cada día entre los canales. Una franja que crece sin que crezcan las conversiones es un canal que está absorbiendo presupuesto sin rendir.')
+      : '';
+    return chart + campanaSection('Rendimiento por canal',
+      `${prevErr}${bar}${campanaTable(`<th>Canal</th><th>% del gasto</th><th>% de las conv.</th>${CAMPANA_KPI_HEAD}`, rows, 'Sin datos por canal en este rango.', 11)}${crossNote}`,
+      'Dónde se gastó el presupuesto de Performance Max y qué canal convirtió. Si un canal gasta mucho y casi no convierte, es la señal para revisar las señales de audiencia, los recursos o el objetivo de la campaña.')
+      + `<p class="footnote" style="margin:0 0 16px">«Mixto» es la parte que Google no asigna a un canal concreto. «Display» es la Red de Display de Google; «Discover» agrupa los espacios de Discover. Los porcentajes de gasto y de conversiones se calculan sobre el total del rango. Este desglose es de solo lectura.</p>`;
+  });
+}
+
 // ---- Palabras clave ----
 const CAMPANA_MATCH_ES = { BROAD: 'Amplia', PHRASE: 'Frase', EXACT: 'Exacta' };
 const CAMPANA_QUALITY_ES = { BELOW_AVERAGE: 'Inferior a la media', AVERAGE: 'Media', ABOVE_AVERAGE: 'Superior a la media' };
@@ -16437,6 +16506,46 @@ function mountCampanaKwCharts() {
   mount('camp-chart-kwshare', 'share', pct, pct1, { max: 1 });
 }
 
+// Gráfica de áreas apiladas del rendimiento diario por canal (como «Channel performance over time» de Google Ads).
+function mountCampanaChannelsChart() {
+  const c = state.campanas;
+  const d = c.detail;
+  if (!d.key || d.tab !== 'canales' || d.chan.status !== 'ready' || !window.Chart) return;
+  const data = d.chan.data;
+  const daily = data && data.daily;
+  const canvas = document.getElementById('camp-chart-chan');
+  if (!canvas || !daily || !daily.dates.length) return;
+  const cur = d.currency;
+  const metric = d.chanMetric;
+  const order = ((data && data.current) || []).map((x) => x.key).filter((k) => daily.series[k]); // el de más gasto abajo, como en Google
+  const grid = cssVar('--color-border') || '#e5e7eb';
+  const muted = cssVar('--color-text-muted') || '#666';
+  const fmt = metric === 'cost' ? (v) => campanasMoney(v, cur) : (metric === 'conversions' ? (v) => fmtConv(v) : (v) => fmtInt(v));
+  const axis = metric === 'cost' ? (v) => (v === 0 ? '0' : v.toFixed(Math.abs(v) < 10 ? 2 : 0)) : (v) => (metric === 'conversions' && v > 0 && v < 10 ? v.toFixed(1) : fmtInt(v));
+  chartRegistry['camp-chart-chan'] = new window.Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: daily.dates.map((x) => x.slice(5)),
+      datasets: order.map((k, i) => {
+        const color = campanaChannelColor(k);
+        return { label: t(CAMPANA_CHANNEL_ES[k] || campanaEnumText(k)), data: daily.series[k][metric], borderColor: color, backgroundColor: `${color}cc`, borderWidth: 1, pointRadius: 0, pointHoverRadius: 3, tension: 0.25, fill: i === 0 ? 'origin' : '-1' };
+      }),
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+        tooltip: { backgroundColor: cssVar('--navy-900') || '#0f172a', padding: 8, cornerRadius: 6, itemSort: (a, b) => b.datasetIndex - a.datasetIndex, callbacks: { label: (item) => `${item.dataset.label}: ${fmt(item.parsed.y)}` } },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: muted, font: { size: 10 }, maxTicksLimit: 12 } },
+        y: { stacked: true, beginAtZero: true, grid: { color: grid }, ticks: { callback: axis, color: muted, font: { size: 11 } } },
+      },
+    },
+  });
+}
+
 // ---- Posición en la subasta ----
 const CAMPANA_POSITION_ROWS = [
   ['impr_share', 'Cuota de impresiones', 'good_up', 'Impresiones que obtuviste sobre las que podías obtener.'],
@@ -16504,7 +16613,7 @@ function renderCampanaChangesTab(row, cur) {
 
 // ---- Ventana ----
 const CAMPANA_TAB_RENDERERS = {
-  resumen: renderCampanaSummaryTab, graficas: renderCampanaChartsTab, grupos: renderCampanaBreakdown, segmentos: renderCampanaSegmentsTab,
+  resumen: renderCampanaSummaryTab, graficas: renderCampanaChartsTab, grupos: renderCampanaBreakdown, canales: renderCampanaChannelsTab, segmentos: renderCampanaSegmentsTab,
   palabras: renderCampanaKeywordsTab, posicion: renderCampanaPositionTab, cambios: renderCampanaChangesTab,
 };
 
@@ -16526,7 +16635,7 @@ function renderCampanaDetailModal() {
       ${d.exportError ? `<span class="field-hint" style="margin:0;color:#b3261e">${escapeHtml(d.exportError)}</span>` : ''}
     </div>
     <div class="seg-control" style="flex-wrap:wrap;margin-bottom:16px">
-      ${CAMPANA_TABS.map(([k, label]) => `<button class="seg-btn ${d.tab === k ? 'active' : ''}" data-camp-tab="${k}">${label}</button>`).join('')}
+      ${CAMPANA_TABS.filter(([k]) => campanaTabApplies(k, row)).map(([k, label]) => `<button class="seg-btn ${d.tab === k ? 'active' : ''}" data-camp-tab="${k}">${label}</button>`).join('')}
     </div>
     ${d.simulated ? '<div class="ok-panel" style="margin:0 0 12px"><strong>Modo simulado.</strong> Datos de ejemplo.</div>' : ''}`;
   return `
@@ -16741,7 +16850,7 @@ async function downloadCampanasHtml() {
   downloadTextFile(await campanasHtmlDocument('Campañas', campanasStaticHtml(body), true), `campanas_${today}.html`, 'text/html');
 }
 
-const CAMPANA_EXPORT_TABS = ['resumen', 'graficas', 'grupos', 'segmentos', 'palabras', 'posicion']; // todas menos Cambios
+const CAMPANA_EXPORT_TABS = ['resumen', 'graficas', 'grupos', 'canales', 'segmentos', 'palabras', 'posicion']; // todas menos Cambios
 
 // Pide todas las pestañas del detalle (cada una trae sus datos solo al abrirse) y espera a que terminen.
 function campanaLoadAllParts(token) {
@@ -16750,7 +16859,7 @@ function campanaLoadAllParts(token) {
   CAMPANA_EXPORT_TABS.forEach(ensureCampanaTab);
   const statuses = () => {
     const d = c.detail;
-    return [d.status, d.ctx.status, d.breakdown.status, d.seg.status, d.pos.status, ...(row.channel_type === 'SEARCH' ? [d.kw.status, d.kwd.status] : [])];
+    return [d.status, d.ctx.status, d.breakdown.status, d.seg.status, d.pos.status, ...(row.channel_type === 'SEARCH' ? [d.kw.status, d.kwd.status] : []), ...(row.channel_type === 'PERFORMANCE_MAX' ? [d.chan.status] : [])];
   };
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
@@ -16778,24 +16887,20 @@ function campanaChartImages(token) {
   });
   const row = campanaDetailRow();
   const out = {};
-  d.tab = 'graficas';
-  render();
-  return new Promise((resolve) => setTimeout(() => {
-    snap(['is', 'lost', 'spend', 'clicks', 'conv', 'cpc'], out);
-    // Palabras clave (solo Search): su evolución también son gráficas.
-    if (row && row.channel_type === 'SEARCH' && c.detail.token === token) {
-      d.tab = 'palabras';
+  // Cada paso muestra una pestaña un momento y guarda sus gráficas: Gráficas siempre; Palabras clave solo en Search; Canales solo en PMax.
+  const steps = [['graficas', ['is', 'lost', 'spend', 'clicks', 'conv', 'cpc']]];
+  if (row && row.channel_type === 'SEARCH') steps.push(['palabras', ['kwimp', 'kwctr', 'kwcpc', 'kwshare']]);
+  if (row && row.channel_type === 'PERFORMANCE_MAX') steps.push(['canales', ['chan']]);
+  return new Promise((resolve) => {
+    const next = (i) => {
+      if (c.detail.token !== token) { resolve(out); return; }
+      if (i >= steps.length) { c.detail.tab = prevTab; render(); resolve(out); return; }
+      d.tab = steps[i][0];
       render();
-      setTimeout(() => {
-        snap(['kwimp', 'kwctr', 'kwcpc', 'kwshare'], out);
-        if (c.detail.token === token) { c.detail.tab = prevTab; render(); }
-        resolve(out);
-      }, 900);
-      return;
-    }
-    if (c.detail.token === token) { c.detail.tab = prevTab; render(); }
-    resolve(out);
-  }, 900));
+      setTimeout(() => { snap(steps[i][1], out); next(i + 1); }, 900);
+    };
+    next(0);
+  });
 }
 
 // El detalle completo de una campaña: todas las pestañas menos Cambios.
@@ -16815,7 +16920,7 @@ async function downloadCampanaDetailHtml() {
     const strat = campanasStrategy(row);
     const prev = campanasPrevRange();
     const today = new Date().toISOString().slice(0, 10);
-    const tabs = CAMPANA_TABS.filter(([k]) => CAMPANA_EXPORT_TABS.includes(k) && (k !== 'palabras' || row.channel_type === 'SEARCH'));
+    const tabs = CAMPANA_TABS.filter(([k]) => CAMPANA_EXPORT_TABS.includes(k) && campanaTabApplies(k, row));
     const sections = tabs.map(([k, label]) => `<section><h2>${escapeHtml(label)}</h2>${CAMPANA_TAB_RENDERERS[k](row, cur)}</section>`).join('');
     const body = `
       <h1>${escapeHtml(row.campaign_name)}</h1>
@@ -20282,6 +20387,7 @@ function bindEvents() {
   // Campañas
   document.querySelectorAll('[data-camp-open]').forEach((el) => el.addEventListener('click', () => openCampanaDetail(el.dataset.campOpen)));
   document.querySelectorAll('[data-camp-tab]').forEach((el) => el.addEventListener('click', () => setCampanaTab(el.dataset.campTab)));
+  document.querySelectorAll('[data-camp-chan-metric]').forEach((el) => el.addEventListener('click', () => { state.campanas.detail.chanMetric = el.dataset.campChanMetric; render(); }));
   document.querySelectorAll('[data-camp-kwd-days]').forEach((el) => el.addEventListener('click', () => { state.campanas.detail.kwdDays = Number(el.dataset.campKwdDays); render(); }));
   document.querySelectorAll('[data-camp-kwd-toggle]').forEach((el) => el.addEventListener('click', () => {
     const d = state.campanas.detail; const k = el.dataset.campKwdToggle;

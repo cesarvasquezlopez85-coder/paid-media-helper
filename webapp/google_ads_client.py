@@ -2084,6 +2084,51 @@ def fetch_campaign_segments(customer_id, campaign_id, date_from, date_to):
     return out
 
 
+def _channel_rows(customer_id, campaign_id, date_from, date_to, with_daily=False):
+    """Métricas de la campaña sumadas por canal (`segments.ad_network_type`). Para Performance Max Google entrega
+    el desglose por canal desde la versión v23 de la API; las fechas anteriores a que Google lo activara pueden salir
+    como CROSS_NETWORK (sin desglose) y la parte que no atribuye a un canal sale como MIXED.
+    Con `with_daily` devuelve además la serie día a día de cada canal, de la misma consulta (sin pedir nada más)."""
+    rows = _search(customer_id, f"""
+        SELECT campaign.id, segments.date, segments.ad_network_type,{_METRIC_FIELDS}
+        FROM campaign
+        WHERE campaign.id = {int(campaign_id)} AND segments.date BETWEEN '{date_from}' AND '{date_to}'
+    """)
+    acc = {}
+    by_day = {}
+    for r in rows:
+        key = r.get("segments", {}).get("adNetworkType") or "UNKNOWN"
+        block = _metrics_block(r.get("metrics", {}))
+        a = acc.setdefault(key, dict(_EMPTY_METRICS))
+        for k, v in block.items():
+            a[k] += v
+        if with_daily:
+            day = by_day.setdefault(r.get("segments", {}).get("date") or "", {}).setdefault(key, dict(_EMPTY_METRICS))
+            for k, v in block.items():
+                day[k] += v
+    totals = {k: v for k, v in acc.items() if v["impressions"] or v["clicks"] or v["cost"] or v["conversions"]}
+    if not with_daily:
+        return totals
+    # Serie continua: una entrada por día del rango (con ceros los días sin datos), alineada para dibujarla apilada.
+    d0, d1 = datetime.date.fromisoformat(date_from), datetime.date.fromisoformat(date_to)
+    dates = [(d0 + datetime.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
+    series = {k: {m: [by_day.get(d, {}).get(k, _EMPTY_METRICS)[m] for d in dates] for m in ("cost", "impressions", "clicks", "conversions")} for k in totals}
+    return totals, {"dates": dates, "series": series}
+
+
+def fetch_campaign_channels(customer_id, campaign_id, date_from, date_to, prev_from=None, prev_to=None):
+    """Rendimiento de una campaña de Performance Max por canal (Search, YouTube, Display, Discover, Maps…), con la
+    evolución diaria de cada canal y el periodo anterior para comparar. Solo lectura: dos consultas como máximo."""
+    current, daily = _channel_rows(customer_id, campaign_id, date_from, date_to, with_daily=True)
+    out = {"current": sorted(({"key": k, **v} for k, v in current.items()), key=lambda x: -x["cost"]), "daily": daily, "previous": None, "errors": {}}
+    if prev_from and prev_to:
+        try:
+            out["previous"] = _channel_rows(customer_id, campaign_id, prev_from, prev_to)
+        except RuntimeError as e:
+            out["errors"]["previous"] = " ".join(str(e).split())[:300]
+    return out
+
+
 def fetch_campaign_keywords(customer_id, campaign_id, date_from, date_to, limit=60):
     """Palabras clave de mayor gasto con su Nivel de calidad y los tres componentes (solo campañas Search)."""
     rows = _search(customer_id, f"""
@@ -5835,6 +5880,22 @@ def simulated_campaign_insight(view, campaign_id):
             "countries": [{"name": "Colombia", "country_code": "CO", **seg("x", 0.9)}, {"name": "United States", "country_code": "US", **seg("x", 0.1)}],
             "errors": {},
         }
+    if view == "channels":
+        if camp["channel_type"] != "PERFORMANCE_MAX":
+            return {"current": [], "daily": {"dates": [], "series": {}}, "previous": {}, "errors": {}}
+        # (canal, parte del gasto, parte de las conversiones): Search rinde mejor que el resto, como suele pasar en hoteles.
+        mix = [("SEARCH", 0.52, 0.8), ("YOUTUBE", 0.18, 0.05), ("CONTENT", 0.1, 0.03), ("DISCOVER", 0.08, 0.04), ("MAPS", 0.07, 0.06), ("MIXED", 0.05, 0.02)]
+        current = [{"key": k, "impressions": int(base["impressions"] * s), "clicks": int(base["clicks"] * s * (1.2 if k == "SEARCH" else 0.6)),
+                    "cost": round(base["cost"] * s, 2), "conversions": round(base["conversions"] * c, 1), "conv_value": round(base["conv_value"] * c, 2)}
+                   for k, s, c in mix]
+        # Serie diaria: el total de cada canal repartido por día con una variación determinista (más gasto entre semana).
+        days = 30
+        end = datetime.date.today() - datetime.timedelta(days=1)
+        dates = [(end - datetime.timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
+        wave = [1.0 + 0.25 * ((i * 7 + 3) % 5 - 2) / 2 for i in range(days)]
+        norm = sum(wave)
+        series = {c["key"]: {m: [c[m] * w / norm for w in wave] for m in ("cost", "impressions", "clicks", "conversions")} for c in current}
+        return {"current": current, "daily": {"dates": dates, "series": series}, "previous": {c["key"]: _sim_prev(c, 0.85) for c in current}, "errors": {}}
     if view == "keywords":
         if camp["channel_type"] != "SEARCH":
             return []

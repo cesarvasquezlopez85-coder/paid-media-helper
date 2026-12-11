@@ -4229,7 +4229,7 @@ class Handler(SimpleHTTPRequestHandler):
         prev_to = (query.get("prev_to") or [""])[0].strip()
         date_pattern = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-        if view not in ("context", "segments", "keywords", "position", "keyword_daily"):
+        if view not in ("context", "segments", "keywords", "position", "keyword_daily", "channels"):
             self._send_json(400, {"error": "Vista desconocida."})
             return
         if not campaign_id.isdigit():
@@ -4271,6 +4271,8 @@ class Handler(SimpleHTTPRequestHandler):
                 data = google_ads_client.fetch_campaign_segments(customer_id, campaign_id, date_from, date_to)
             elif view == "keywords":
                 data = google_ads_client.fetch_campaign_keywords(customer_id, campaign_id, date_from, date_to)
+            elif view == "channels":
+                data = google_ads_client.fetch_campaign_channels(customer_id, campaign_id, date_from, date_to, prev_from if has_prev else None, prev_to if has_prev else None)
             elif view == "keyword_daily":
                 data = google_ads_client.fetch_campaign_keyword_daily(customer_id, campaign_id, date_from, date_to)
             else:
