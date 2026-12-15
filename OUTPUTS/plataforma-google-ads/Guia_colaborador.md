@@ -11,7 +11,7 @@ Este repositorio es público: esta guía no lleva claves, códigos ni IDs de cli
 | Código y documentación | Sí, viven en GitHub | `git clone` / `git pull` |
 | Reglas del proyecto para Claude | Sí, están en `CLAUDE.md` | Claude Code lo lee al abrir la carpeta |
 | Memoria de Claude (preferencias, decisiones, estado) | **No**, es local de cada instalación y se busca por la **ruta de la carpeta del proyecto** | Mismo computador, mismo usuario y misma carpeta: ya está. Otro computador, otro usuario del sistema u otra ruta: hay que copiarla a mano con el nombre de carpeta equivalente (sección 2b). No la subas al repo, tiene datos de clientes |
-| Historial de conversaciones | **No** viaja entre cuentas ni computadores | `CLAUDE.md`, `Resumen_Proyecto.md` («Cómo retomar el proyecto») y `roadmap.md` («Estado al 2026-11-27 y pendientes») reemplazan lo importante. En el mismo computador ver la sección 2b |
+| Historial de conversaciones | **No** viaja entre cuentas ni computadores | `CLAUDE.md`, `Resumen_Proyecto.md` («Cómo retomar el proyecto») y `roadmap.md` («Estado al 2026-12-15 y pendientes») reemplazan lo importante. En el mismo computador ver la sección 2b |
 | Plugins, skills y conectores de Claude (Google Drive, Gmail, etc.) | **No**, pertenecen a la cuenta u organización de Claude | Volver a conectarlos en la cuenta nueva si la empresa lo permite; el proyecto funciona sin ellos |
 | Permisos ya aprobados en Claude Code (`.claude/settings.local.json`) | **No**, el archivo está en `.gitignore` | Claude volverá a pedir permiso al principio; es normal. `.claude/launch.json` sí está en el repo |
 | Variables y secretos | No | Las ve cada identidad en Railway; nunca por chat ni en archivos |
@@ -35,7 +35,7 @@ Si la cuenta empresarial usa **otro correo** que la personal, esa identidad nece
 4. **Plugins, skills y conectores** son de la cuenta, no del proyecto. Si la cuenta empresarial no los tiene, instálalos de nuevo o pídelos a quien administre la organización.
 5. **Permisos.** `.claude/settings.local.json` no viaja (está ignorado por git); se aprueban de nuevo.
 6. **Correo de git.** Mantén el mismo `git config user.email`: el repositorio es público y el correo de cada commit queda visible.
-7. **Comprobación en la sesión nueva.** Pregunta: «¿qué reglas de commit tiene este proyecto?» (debe decir que pregunta «¿Hago el commit y el push?» y usa rutas concretas en `git add`), «¿cuál es el estado actual y qué falta?» (debe citar `roadmap.md`, «Estado al 2026-11-27 y pendientes») y «¿qué sabes de la cuota de Google Ads?» (esto solo lo sabe si la memoria pasó bien). Si no lo sabe, la memoria no se copió a la carpeta correcta.
+7. **Comprobación en la sesión nueva.** Pregunta: «¿qué reglas de commit tiene este proyecto?» (debe decir que pregunta «¿Hago el commit y el push?» y usa rutas concretas en `git add`), «¿cuál es el estado actual y qué falta?» (debe citar `roadmap.md`, «Estado al 2026-12-15 y pendientes») y «¿qué sabes de la cuota de Google Ads?» (esto solo lo sabe si la memoria pasó bien). Si no lo sabe, la memoria no se copió a la carpeta correcta.
 
 ## 2c. Si además cambia el dueño del repositorio de GitHub o del proyecto de Railway
 
@@ -60,7 +60,7 @@ Revisa con quien lleve la seguridad o la tecnología de la empresa si el proyect
 2. Clona el repositorio y abre la carpeta en Claude Code. Verás que ya conoce las reglas porque lee `CLAUDE.md`.
 3. `railway login` y `railway link` para vincular el proyecto.
 4. Levanta la plataforma en modo simulado (el comando exacto está en `CLAUDE.md`) y comprueba que carga.
-5. Si quieres continuidad con lo que ya sabe la otra cuenta, copia la carpeta de memoria a la carpeta que corresponde a la ruta nueva (sección 2b) o pídele a Claude que lea, en este orden, `CLAUDE.md`, `Resumen_Proyecto.md` («Cómo retomar el proyecto») y `roadmap.md` («Estado al 2026-11-27 y pendientes»).
+5. Si quieres continuidad con lo que ya sabe la otra cuenta, copia la carpeta de memoria a la carpeta que corresponde a la ruta nueva (sección 2b) o pídele a Claude que lea, en este orden, `CLAUDE.md`, `Resumen_Proyecto.md` («Cómo retomar el proyecto») y `roadmap.md` («Estado al 2026-12-15 y pendientes»).
 
 ## 5. Trabajar desde dos cuentas sin pisarse
 
@@ -82,4 +82,4 @@ Revisa con quien lleve la seguridad o la tecnología de la empresa si el proyect
 
 ## 7. Pendientes del proyecto
 
-Lo construido y lo que falta: `roadmap.md` («Estado al 2026-11-27 y pendientes», la foto más reciente) y `Resumen_Proyecto.md` («Cómo retomar el proyecto» y «Novedades»). Lo más urgente al 2026-11-27: pedir a Google el acceso Estándar a la API de Google Ads (la cuota Básica se agotó el 26 y el 27 de noviembre). La conexión de solo lectura a GA4, Tag Manager, Search Console y BigQuery tiene guía y script listos en `OUTPUTS/plataforma-google-ads/conexiones_lectura/`, pero la autorización todavía no se ha ejecutado.
+Lo construido y lo que falta: `roadmap.md` («Estado al 2026-12-15 y pendientes», la foto más reciente) y `Resumen_Proyecto.md` («Cómo retomar el proyecto» y «Novedades»). Lo más urgente al 2026-11-27: pedir a Google el acceso Estándar a la API de Google Ads (la cuota Básica se agotó el 26 y el 27 de noviembre). La conexión de solo lectura a GA4, Tag Manager, Search Console y BigQuery tiene guía y script listos en `OUTPUTS/plataforma-google-ads/conexiones_lectura/`, pero la autorización todavía no se ha ejecutado.

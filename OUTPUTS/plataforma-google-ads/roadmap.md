@@ -1,16 +1,18 @@
 # Roadmap: Plataforma de Análisis de Google Ads
 Fecha: 2026-07-12
 
-## Estado al 2026-11-27 y pendientes
+## Estado al 2026-12-15 y pendientes
 
-Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y conservan sus fechas. El detalle de cada función está en `Resumen_Proyecto.md`.
+Es la foto más reciente (actualizada el 2026-12-15; antes decía 2026-11-27). Las secciones de abajo (V4, V3, V2…) son historia y conservan sus fechas. El detalle de cada función está en `Resumen_Proyecto.md`.
 
 **Construido y en producción desde el 2026-11-13** (todo verificado por la persona dueña salvo lo señalado en «Pendientes»):
 - **Campañas abierta a todos** (2026-11-18, con pausar, activar y presupuesto), con «Dónde invertir» (7/14/30 días, ROAS, CPA %, veredicto, flechas de orden y botón Proyectar) y la evolución de keywords.
 - **Idioma español/inglés** (solo super admin): interruptor, traducción central por diccionario y la IA que responde en el idioma elegido.
 - **Anuncios nuevos** (Función 19; administradores desde 2026-11-23): anuncios adaptables pausados por plantilla en hasta 40 cuentas de un MCC, activar/pausar/eliminar/etiquetar por etiqueta (a mano y programado), hotel e idioma a mano cuando el nombre de la campaña no los trae, y **Performance Max** (grupos de recursos pausados, textos con IA, copiar temas, audiencia y videos, activar/pausar/programar y fotos de grupos).
+- **Performance Max: errores completos de Google e imagen repetida** (2026-12-03; verificado en producción): al crear un grupo de recursos, el error muestra todos los motivos de Google (con el tema de política y el texto que lo motivó) y se guarda completo en el registro; una imagen usada en dos espacios se crea una sola vez y se vincula a cada espacio (Google rechazaba el duplicado con nombres distintos). Commits `d2ce369` y `bbbc9ce`.
+- **Campañas › pestaña «Canales» (solo Performance Max)** (2026-12-11, solo lectura): rendimiento por canal de Google (Search, YouTube, Display, Discover, Maps…) con tabla de KPIs y variación, barra de reparto y gráfica diaria apilada con selector de métrica. Publicada en `c88353a`, verificada en producción por la persona dueña y cotejada con la pantalla «Channel performance» de Google (coincide; Google no muestra el canal «Mixto»). Ver «Detalle de la campaña» en `Resumen_Proyecto.md`.
 - **Presupuestos mensuales** (2026-11-30, administradores y super admin; **publicado y verificado en producción el 2026-11-30** con envíos reales de creación; falta ver la aprobación de Google, el objetivo nuevo en Ritmo de consumo y un UPDATE real): pestaña dentro de Ritmo de consumo para subir los presupuestos de cada mes a Google Ads (Facturación) desde un Excel/CSV, con vista previa de Google y confirmación. Ver Función 13 en `Resumen_Proyecto.md`.
-- **Doble autenticación (TOTP)** (2026-11-30; **publicada y verificada en producción el 2026-11-30** (`PMH_2FA_KEY` creada, super admin activada con app real); falta que los demás administradores la activen): obligatoria para administradores y super admin, voluntaria para el resto, con códigos de recuperación y salida de emergencia. Ver «Doble autenticación (TOTP)» en `Resumen_Proyecto.md`.
+- **Doble autenticación (TOTP)** (2026-11-30; **publicada y verificada en producción el 2026-11-30** (`PMH_2FA_KEY` creada, super admin activada con app real); falta confirmar que todos la activaron): obligatoria para administradores y super admin y, desde que se puso `PMH_2FA_REQUIRE_ALL=1` en Railway (tras publicar `1e52c91`, 2026-11-30), **también para el resto de los usuarios**; incluye códigos de recuperación y salida de emergencia. Ver «Doble autenticación (TOTP)» en `Resumen_Proyecto.md`.
 - **Cuota de Google Ads:** aviso claro con el tiempo de espera, bloqueo local de lecturas, reintentos del programador, **contador de uso por sección, usuario y hora** y Administración en tres pestañas (Usuarios y accesos, Uso de Google Ads, Uso de la IA; las dos de uso solo para super admin). Ritmo de consumo hace una consulta de gasto por cuenta, con caché de 30 min y botón «Actualizar».
 
 **Decisiones tomadas**
@@ -21,13 +23,14 @@ Es la foto más reciente. Las secciones de abajo (V4, V3, V2…) son historia y 
 **Pendientes**
 1. Pedir acceso **Estándar** a la API de Google Ads (la cuota Básica se agotó el 26 y el 27 de noviembre).
 2. Verificar en producción, en el próximo 429, el aviso, el bloqueo local y los reintentos del programador; reprogramar las programaciones que fallaron.
-3. Notas «verificado en producción» de Performance Max (fotos de grupos, subpestañas, varias campañas, copiar temas y audiencia, textos con IA). (La imagen repetida en dos espacios y los errores completos de Google ya quedaron verificados el 2026-12-03.)
-4. Prueba real de creación de grupos de recursos de Performance Max (con visto bueno explícito y cuenta de prueba).
+3. Notas «verificado en producción» de Performance Max que aún falten (fotos de grupos, subpestañas, varias campañas, copiar temas y audiencia, textos con IA). (La imagen repetida en dos espacios y los errores completos de Google ya quedaron verificados el 2026-12-03.)
+4. ~~Prueba real de creación de grupos de recursos de Performance Max~~ **Hecha el 2026-12-03:** la persona dueña creó un grupo de recursos en producción, con copia de señales y videos, después de corregir la imagen repetida.
 5. Conexiones de solo lectura (GA4, Tag Manager, Search Console, BigQuery): ejecutar la autorización.
 6. Los pendientes de la lista del 2026-10-20 que no estén tachados siguen vigentes (Auditoría, Hoteles, Audiencias, dominio propio, pruebas con datos reales).
 7. Documentación de traspaso: `Guia_colaborador.md` y `Checklist_colaborador.md` explican cómo seguir desde otra cuenta de Claude o computador.
 8. **Presupuestos mensuales:** confirmar que Google aprobó las propuestas enviadas y que Ritmo de consumo toma el objetivo nuevo tras «Actualizar», probar un UPDATE real (con visto bueno) y decidir qué hacer con las ~78 cuentas de hotel con presupuestos anuales, de otro rango o sin fecha de fin, que hoy quedan bloqueadas (opción: terminar el presupuesto largo en un límite de mes y crear los mensuales).
-9. **Doble autenticación:** decidir cuándo encender `PMH_2FA_REQUIRE_ALL=1` (código ya listo, apagado por defecto, sin publicar): la haría obligatoria para los 10 usuarios no administradores. Antes, correo de aviso y que cada administrador la active y guarde sus códigos de recuperación; después, comprobar en producción el uso de un código de recuperación y «Quitar 2FA» desde Administración. No cambiar `PMH_2FA_KEY`.
+9. **Doble autenticación (ya obligatoria para todos):** comprobar que los usuarios no administradores y cada administrador la activaron y guardaron sus códigos de recuperación (la columna «2FA» de Administración muestra «Pendiente» a quien la deba); comprobar en producción el uso de un código de recuperación y «Quitar 2FA» desde Administración. No cambiar `PMH_2FA_KEY`; apagar `PMH_2FA_REQUIRE_ALL` solo por decisión de la persona dueña.
+10. **Migración de campañas de Hotel a Search para Viajes** (anuncio de Google, cuarto trimestre de 2026): la sección Hoteles depende del tipo de campaña HOTEL. En el escaneo del 2026-11-30 ninguna cuenta estaba migrada; repetir el escaneo con regularidad y definir cómo adaptar Hoteles cuando alguna migre.
 
 ## Versión: V4 (2026-11-03)
 La app está en V4 — el sidebar ya lo dice. Las novedades de la V4 (diseño Roiba para todos, 66 reglas en la auditoría, más herramientas de IA Max, análisis con IA para todos y copys con IA) están en `Resumen_Proyecto.md`, sección "Versión V4". Lo que sigue es el detalle de la V3:
@@ -236,7 +239,7 @@ Con las cuentas reales validadas y la app ya en producción (Railway), esto es l
 
 ## Pendientes consolidados (2026-10-20)
 
-*Lista del 2026-10-20, con lo tachado hasta el 2026-11-06. Para lo posterior (cuota de Google Ads, Anuncios nuevos, Performance Max, idioma) ver «Estado al 2026-11-27 y pendientes» al inicio.*
+*Lista del 2026-10-20, con lo tachado hasta el 2026-11-06. Para lo posterior (cuota de Google Ads, Anuncios nuevos, Performance Max, idioma) ver «Estado al 2026-12-15 y pendientes» al inicio.*
 
 Lista única de lo que falta, agrupada por tipo. Lo construido y validado está en "Ya construido y validado" más arriba.
 
@@ -304,4 +307,4 @@ Pendiente más reciente (2026-08-11 en adelante): decidir si el análisis con IA
 
 **Pendiente más reciente (2026-10-14, V3):** probar la Auditoría de cuenta con 3 o 4 hoteles que cesar conozca bien y ajustar umbrales; decidir sobre el puntaje ponderado por área, las metas por campaña y las reglas aún sin construir (ver `Resumen_Proyecto.md`, Función 14); decidir si el rediseño Roiback se publica tal cual o con un interruptor de tema; configurar BigQuery; y sumar las conexiones por API de Google Analytics, Meta y Google Tag Manager. El 2026-10-16 hay recordatorio para revisar Railway, la cuota de Google Ads y los accesos cuando la plataforma empiece a tener usuarios.
 
-**Pendiente más reciente (2026-11-27):** ver «Estado al 2026-11-27 y pendientes» al inicio de este archivo; lo primero es pedir el acceso Estándar a la API de Google Ads y verificar en producción el aviso de cuota y los reintentos del programador cuando vuelva a haber un 429.
+**Pendiente más reciente (2026-12-15):** ver «Estado al 2026-12-15 y pendientes» al inicio de este archivo; lo primero es pedir el acceso Estándar a la API de Google Ads y verificar en producción el aviso de cuota y los reintentos del programador cuando vuelva a haber un 429.
