@@ -89,7 +89,7 @@ Mismo cuestionario, misma pantalla y mismo puntaje total; el área "Performance 
 
 Construidas en `webapp/account_audit.py` (reglas) y `fetch_audit_data` en `webapp/google_ads_client.py` (4 consultas extra, solo si hay PMax activas): **P1, P1b, P2, P3, P5, P6, P7 y P12**, con las reglas para no duplicar (P1 y P1b se omiten si A7 o A8 ya saltaron y nombran las PMax afectadas en su detalle; C4 ya no revisa las PMax). El área "Performance Max" aparece solo si hay PMax activas. La pregunta del feed de Hotel Center aparece en el cuestionario después de la primera auditoría, cuando se sabe que la cuenta tiene PMax; con "Sí", P3, P5 y P6 pasan a Info.
 
-**Probado contra cuentas reales (solo lectura, Estelar Alto Prado y Estelar Apartamentos Bogotá):** las 4 consultas funcionan. Lo que se aprendió:
+**Probado contra cuentas reales (solo lectura, dos cuentas):** las 4 consultas funcionan. Lo que se aprendió:
 - `asset_group_asset.performance_label` no existe en la API v25 ("Unrecognized field"), así que **P4 (recursos con rendimiento bajo) no se puede construir como estaba pensada**; quedó fuera hasta encontrar otro campo equivalente.
 - P12 sí funciona con PMax: la pérdida de impresiones por presupuesto llega en las campañas PMax.
 - En las dos cuentas salieron hallazgos razonables (P12, P2, y en una P3 y P6).

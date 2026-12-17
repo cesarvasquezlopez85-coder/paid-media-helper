@@ -113,7 +113,7 @@ def _guess_brand_and_keyword(title, h1, domain):
     parts = [p.strip() for p in parts if p.strip()]
 
     # Preferimos la parte del título cuyas palabras aparezcan dentro del
-    # dominio (ej. "Estelar" en "hotelesestelar.com") en vez de asumir que
+    # dominio (ej. el nombre de la cadena en el dominio de un hotel) en vez de asumir que
     # la parte más corta es la marca — los sitios no siguen un orden fijo.
     brand = None
     for part in parts:

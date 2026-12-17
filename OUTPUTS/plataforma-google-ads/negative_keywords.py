@@ -13,7 +13,7 @@ devuelve cada término clasificado en una de tres categorías:
 Por qué no usa un LLM por término: en cuentas de 100+ clientes, clasificar
 miles de términos por semana vía API tiene costo y latencia no triviales.
 Este mecanismo es determinístico y gratis, y en la prueba con datos reales
-de Estelar Playa Manzanillo separó correctamente casos genuinamente
+de una cuenta de hotel separó correctamente casos genuinamente
 ambiguos (ver "excepciones" más abajo) sin necesitar una llamada externa.
 Su límite: solo detecta la ambigüedad que el usuario anticipa como
 excepción — no descubre matices nuevos que nadie haya escrito. Por eso la
@@ -125,10 +125,10 @@ def _normalize(text):
 def classify_terms(df, core_terms, exceptions=None):
     """
     core_terms: lista de palabras o frases que definen "relacionado" (ej.
-        ["estelar", "manzanillo"]). Un término se considera relacionado si
+        ["hotel demo", "playa norte"]). Un término se considera relacionado si
         contiene AL MENOS UNO de estos.
     exceptions: lista de frases que, aunque contengan un término núcleo, se
-        sabe que NO son relevantes (ej. ["manzanillo del mar"] porque es un
+        sabe que NO son relevantes (ej. ["playa norte del mar"] porque es un
         barrio distinto a la playa donde está el hotel). Si un término
         coincide con un núcleo Y con una excepción, se manda a "revisar" en
         vez de descartarlo de una — la excepción es una señal de alerta,

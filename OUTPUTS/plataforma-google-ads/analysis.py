@@ -96,7 +96,7 @@ DEFAULT_BASE_TYPE = "search"
 
 # Palabras que, si aparecen en el nombre de la campaña, la marcan como de
 # marca. Ajustable por cuenta si la convención de nombres es distinta
-# (ej. "Estelar", "Branded", etc.) — hoy es una lista fija por simplicidad;
+# (ej. "el nombre de la cadena", "Branded", etc.) — hoy es una lista fija por simplicidad;
 # pasar `brand_keywords` a load_report() para sobreescribirla.
 DEFAULT_BRAND_KEYWORDS = ["marca", "brand", "branded", "brnd"]
 

@@ -2,7 +2,7 @@
 
 Herramienta interna de una agencia de hoteles para analizar y operar cuentas de Google Ads. Producción: `https://paid-media-helper.up.railway.app` (Railway, auto-deploy desde `main`). Código en `webapp/`; documentación y material del equipo en `OUTPUTS/plataforma-google-ads/`.
 
-**Este repositorio es público.** Nunca escribas en archivos del repo: valores de claves o tokens, códigos de registro, IDs de cuentas de clientes, nombres de usuarios, ni datos reales de campañas. Los secretos viven solo en las variables de entorno de Railway.
+**Este repositorio es público.** Nunca escribas en archivos del repo: valores de claves o tokens, códigos de registro, IDs de cuentas de clientes, nombres de usuarios, ni datos reales de campañas. Los secretos viven solo en las variables de entorno de Railway. Tampoco nombres reales de hoteles o cuentas de clientes, ni cifras de sus cuentas: los datos de ejemplo del modo simulado, los textos de ayuda y la documentación usan nombres inventados («Hotel Demo», «Hoteles Demo», «Apartamentos Demo»), y al documentar una prueba real se escribe «una cuenta de hotel», sin nombre, ID ni cifras. Las capturas y presentaciones también: sin nombres reales (difuminarlos).
 
 ## Cómo trabajar con la persona dueña del proyecto
 

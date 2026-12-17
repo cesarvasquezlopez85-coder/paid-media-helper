@@ -6,5 +6,5 @@ __pycache__/
 .claude/settings.local.json
 
 # Datos reales de cliente (repo es público) — quedan solo en disco local
-OUTPUTS/plataforma-google-ads/Negativos_Estelar_Playa_Manzanillo.xlsx
+OUTPUTS/plataforma-google-ads/Negativos_*.xlsx
 negativos_candidatos.csv

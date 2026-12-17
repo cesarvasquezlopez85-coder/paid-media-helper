@@ -177,14 +177,14 @@ elif page == "Negativización de términos":
     with col_a:
         core_input = st.text_area(
             "Términos núcleo (uno por línea) — lo que define \"relacionado\"",
-            placeholder="estelar\nmanzanillo",
+            placeholder="hotel demo\nplaya norte",
             height=100,
         )
     with col_b:
         exceptions_input = st.text_area(
             "Excepciones conocidas (opcional) — coincide con un núcleo pero "
             "se sabe que NO es relevante",
-            placeholder="manzanillo del mar",
+            placeholder="playa norte del mar",
             height=100,
         )
 

@@ -27,7 +27,7 @@ La API de Google Ads no cobra por uso — solo tiene límites de cuota diarios (
 
 ## Cuándo tiene sentido hacerlo
 
-Vale la pena cuando subir archivos a mano para todas las cuentas se vuelva un cuello de botella operativo real. Hoy la plataforma ya funciona con exports manuales validados contra cuentas reales (Click Clack, Estelar) — la integración con la API es una mejora de eficiencia a futuro, no un bloqueo actual.
+Vale la pena cuando subir archivos a mano para todas las cuentas se vuelva un cuello de botella operativo real. Hoy la plataforma ya funciona con exports manuales validados contra cuentas reales — la integración con la API es una mejora de eficiencia a futuro, no un bloqueo actual.
 
 ## Siguiente paso recomendado
 

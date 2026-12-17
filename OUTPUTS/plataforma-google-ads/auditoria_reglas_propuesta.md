@@ -105,7 +105,7 @@ Solo aplica a cuentas con campañas Search activas que tengan IA Max prendido; s
 | M7 | La expansión de URL manda tráfico pagado a páginas que no convierten | Advertencia | página con >= 5% del gasto de su campaña, 0 conversiones y >= 20 clics | `expanded_landing_page_view` | Seguro |
 | M8 | Términos servidos por IA Max que ya contienen un negativo de su campaña | Advertencia | el término contiene el texto del negativo (solo negativos de campaña) | `search_term_view` + `campaign_criterion` | Seguro |
 
-Decisiones del 2026-10-22: se agregan las 8 reglas; M1 queda como advertencia (no crítico); M5 con umbral de 20%. El puntaje por área de IA Max solo se muestra si hay campañas con IA Max. Probado en solo lectura con Estelar Yopal (salen M1, M2 y M3); M5 a M8 se probaron con datos simulados.
+Decisiones del 2026-10-22: se agregan las 8 reglas; M1 queda como advertencia (no crítico); M5 con umbral de 20%. El puntaje por área de IA Max solo se muestra si hay campañas con IA Max. Probado en solo lectura con una cuenta de hotel (salen M1, M2 y M3); M5 a M8 se probaron con datos simulados.
 
 ## 3. Puntaje de salud
 
@@ -139,7 +139,7 @@ Construida la sección **Auditoría de cuenta** (menú, justo debajo de Rendimie
 
 Pesos del puntaje aplicados: Crítico resta 5, Advertencia resta 2, Info no resta.
 
-**Probado contra una cuenta real (solo lectura, Hotel Neptuno):** las 12 consultas funcionan. Lo que se aprendió:
+**Probado contra una cuenta real (solo lectura):** las 12 consultas funcionan. Lo que se aprendió:
 - La consulta de activos de campaña exigía `campaign.status` en el SELECT; ya corregida.
 - **A9 (conversiones mejoradas):** Google no devuelve por API si están activadas (omite el campo cuando está apagado). Desde 2026-10-12 se pregunta en el cuestionario: con "No" resta 5 puntos (marcado como dato indicado por el equipo); con "No sé" queda como no verificable y no resta. Si la API algún día responde, manda la API.
 - **F1:** además de los tipos que se esperaban, la cuenta real tenía activadas `RAISE_TARGET_CPA` y `LOWER_TARGET_ROAS` (ajustan solos el CPA o ROAS objetivo); se agregaron a la lista de riesgosos. En el informe salen con nombre en español.
