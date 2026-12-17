@@ -1944,6 +1944,60 @@ def fetch_account_audiences(customer_id, date_from, date_to):
     return {"lists": user_lists, "campaigns": camp_list, "usage": usage, "pmax_signals": pmax, "errors": errors}
 
 
+# Etiquetas de conversión: el "ID de conversión" (AW-XXXXXXXXX) y la "etiqueta" (label) de cada acción de conversión no son
+# campos sueltos de la API: salen del texto del fragmento de evento (conversion_action.tag_snippets[].event_snippet), donde
+# aparece como 'send_to': 'AW-123456789/AbCdEfGhIjK'. Solo las acciones de sitio web traen fragmentos.
+_SEND_TO_RE = re.compile(r"AW-(\d+)/([A-Za-z0-9_-]+)")
+# El fragmento AMP (un <amp-pixel>) lleva el mismo dato como .../conversion/<id>/?label=<label>.
+_AMP_LABEL_RE = re.compile(r"conversion/(\d+)/\?label=([A-Za-z0-9_-]+)")
+
+
+def _parse_send_to(snippet_text):
+    """Lista de (conversion_id, label) que aparecen como AW-<id>/<label> en un fragmento de código, sin repetir."""
+    out = []
+    for m in [*_SEND_TO_RE.finditer(snippet_text or ""), *_AMP_LABEL_RE.finditer(snippet_text or "")]:
+        pair = (m.group(1), m.group(2))
+        if pair not in out:
+            out.append(pair)
+    return out
+
+
+def fetch_conversion_labels(customer_id):
+    """Acciones de conversión de la cuenta con su ID de conversión y su etiqueta (label). Solo lectura. Las que no son de
+    sitio web (importadas, llamadas, apps, GA4) no tienen fragmento de código y salen sin etiqueta (`has_tag` falso)."""
+    rows = _search(customer_id, """
+        SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type,
+               conversion_action.category, conversion_action.primary_for_goal, conversion_action.tag_snippets
+        FROM conversion_action WHERE conversion_action.status != 'REMOVED'
+        ORDER BY conversion_action.name
+    """)
+    actions = []
+    for r in rows:
+        a = r.get("conversionAction", {})
+        pairs = []
+        for snip in a.get("tagSnippets") or []:
+            for text in (snip.get("eventSnippet"), snip.get("globalSiteTag")):
+                for pair in _parse_send_to(text):
+                    if pair not in pairs:
+                        pairs.append(pair)
+        actions.append({
+            "id": str(a.get("id")), "name": a.get("name") or "(sin nombre)", "status": a.get("status"),
+            "type": a.get("type"), "category": a.get("category"), "primary_for_goal": bool(a.get("primaryForGoal")),
+            "has_tag": bool(pairs),
+            "conversion_id": "AW-" + pairs[0][0] if pairs else "",
+            "label": pairs[0][1] if pairs else "",
+            # Si una acción trajera más de una pareja distinta se listan todas; lo normal es una sola.
+            "send_to": [f"AW-{cid}/{lab}" for cid, lab in pairs],
+        })
+    tracking_id = ""
+    try:
+        cr = _search(customer_id, "SELECT customer.conversion_tracking_setting.conversion_tracking_id FROM customer")
+        tracking_id = str(((cr[0] if cr else {}).get("customer", {}).get("conversionTrackingSetting", {}) or {}).get("conversionTrackingId") or "")
+    except RuntimeError:
+        pass  # dato accesorio: las etiquetas ya traen su propio AW-
+    return {"actions": actions, "tracking_id": ("AW-" + tracking_id) if tracking_id else ""}
+
+
 def fetch_account_changes(customer_id, days=30):
     """Historial de cambios de toda la cuenta (change_event): quién, desde dónde, qué y en qué campaña. Google solo
     guarda 30 días y deja traer 10.000 filas como máximo; aquí se piden ACCOUNT_CHANGES_LIMIT y, si se llega al tope,
@@ -5774,6 +5828,23 @@ def simulated_breakdown_previous(campaign_id):
         "prev_groups": {g["id"]: _sim_prev(g, 0.85) for g in data["groups"]["groups"]},
         "prev_locations": {l["resource"]: _sim_prev(l, 0.8) for l in data["targeting"]["locations"] if not l["excluded"]},
     }
+
+
+def simulated_conversion_labels():
+    """Acciones de conversión de ejemplo con etiquetas inventadas (la API de Google Ads no está configurada)."""
+    base = "123456789"
+    def act(i, name, typ, cat, primary, label):
+        pair = [f"AW-{base}/{label}"] if label else []
+        return {"id": str(7000000000 + i), "name": name, "status": "ENABLED", "type": typ, "category": cat,
+                "primary_for_goal": primary, "has_tag": bool(label), "conversion_id": f"AW-{base}" if label else "",
+                "label": label, "send_to": pair}
+    return {"actions": [
+        act(1, "Reserva confirmada", "WEBPAGE", "PURCHASE", True, "AbC1dEfGhIjKlMn2"),
+        act(2, "Clic en WhatsApp", "WEBPAGE", "CONTACT", False, "XyZ3aBcDeFgHiJk4"),
+        act(3, "Inicio de reserva", "WEBPAGE", "BEGIN_CHECKOUT", False, "Qw5rTyUiOpAsDf6G"),
+        act(4, "Llamadas desde anuncios", "AD_CALL", "PHONE_CALL_LEAD", False, ""),
+        act(5, "Reservas importadas (GA4)", "GOOGLE_ANALYTICS_4_PURCHASE", "PURCHASE", False, ""),
+    ], "tracking_id": f"AW-{base}"}
 
 
 def simulated_account_changes(days=30):

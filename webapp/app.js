@@ -285,6 +285,11 @@ const state = {
     status: 'idle', error: null, rows: [], truncated: false, warnings: {}, simulated: false, currency: '',
     loaded: null, loadToken: 0, filters: emptyCambiosFilters(), limit: 100,
   },
+  // Etiquetas de conversión: acciones de conversión de una cuenta con su ID de conversión (AW-) y su etiqueta (label); los administradores eligen una o varias cuentas cualesquiera del MCC (hasta 40) y el resto, las de su lista de Ritmo de consumo. Solo lectura; abierto a todos los usuarios.
+  conversiones: {
+    accountsStatus: 'idle', accounts: [], allAccounts: false, accountSearch: '', selected: [],
+    status: 'idle', error: null, results: [], failed: [], progress: { done: 0, total: 0 }, simulated: false, loadToken: 0, search: '',
+  },
   // Audiencias: listas, dónde se usan y rendimiento por audiencia de una cuenta de la lista de Ritmo de consumo. Solo lectura; solo super admin.
   audiencias: {
     tab: 'resumen', watchlistStatus: 'idle', watchlist: [], accountId: '', days: 30,
@@ -542,6 +547,10 @@ const PAGE_META = {
   audiencias: {
     title: 'Audiencias',
     caption: 'Qué listas y audiencias tiene una cuenta de Google Ads, en qué campañas se usan y cuánto rinde cada una (CPA %), solo lectura, con descarga en CSV y HTML.',
+  },
+  conversiones: {
+    title: 'Etiquetas de conversión',
+    caption: 'Las acciones de conversión de una o varias cuentas de Google Ads con su ID de conversión y su etiqueta (label), solo lectura, con descarga en CSV.',
   },
   cambios: {
     title: 'Historial de cambios',
@@ -1167,6 +1176,7 @@ function render() {
   else if (state.page === 'hoteles') pageHtml = renderHotelPage();
   else if (state.page === 'campanas') pageHtml = renderCampanasPage();
   else if (state.page === 'cambios') pageHtml = renderCambiosPage();
+  else if (state.page === 'conversiones') pageHtml = renderConversionesPage();
   else if (state.page === 'audiencias') pageHtml = renderAudienciasPage();
   else if (state.page === 'anuncios') pageHtml = renderNuevosAnunciosPage();
   else if (state.page === 'exclusiones') pageHtml = renderContentExclusionsPage();
@@ -11934,6 +11944,7 @@ function gadsSectionLabel(feature) {
     ['google-ads/recommendation', 'Recomendaciones'],
     ['google-ads/audiences', 'Audiencias'],
     ['google-ads/account-changes', 'Cambios de cuenta'],
+    ['google-ads/conversion-labels', 'Etiquetas de conversión'],
     ['google-ads/label', 'Anuncios nuevos'],
     ['google-ads/ads-create', 'Anuncios nuevos'],
     ['google-ads/ad-', 'Anuncios nuevos'],
@@ -17157,6 +17168,223 @@ ${filters.length ? `<p class="meta">Filtros: ${filters.map(escapeHtml).join(' ·
   downloadTextFile(html, `historial_cambios_${cambiosSlug(s.loaded.accountName)}_${new Date().toISOString().slice(0, 10)}.html`, 'text/html');
 }
 
+// ---------------------------------------------------------------------------
+// Etiquetas de conversión: acciones de conversión de una o varias cuentas con su ID de conversión (AW-) y su etiqueta (label).
+// Solo lectura; abierto a todos los usuarios (el servidor valida el acceso a cada cuenta). Descarga en CSV.
+// Cuentas que se pueden elegir: un administrador ve todas las del MCC (/api/google-ads/accounts); el resto, las de su lista de
+// Ritmo de consumo. El servidor aplica la misma regla en el endpoint (un administrador accede a cualquier cuenta).
+// ---------------------------------------------------------------------------
+const CONV_TYPE_ES = {
+  WEBPAGE: 'Sitio web', WEBPAGE_ONCLICK: 'Sitio web (clic)', CLICK_TO_CALL: 'Clic para llamar', AD_CALL: 'Llamada desde anuncio',
+  WEBSITE_CALL: 'Llamada desde el sitio web', UPLOAD_CLICKS: 'Importación de clics', UPLOAD_CALLS: 'Importación de llamadas',
+  GOOGLE_PLAY_DOWNLOAD: 'Descarga en Google Play', GOOGLE_PLAY_IN_APP_PURCHASE: 'Compra en la app (Google Play)',
+  GOOGLE_ANALYTICS_4_CUSTOM: 'Evento de GA4', GOOGLE_ANALYTICS_4_PURCHASE: 'Compra de GA4', FIREBASE_CUSTOM: 'Evento de Firebase',
+  STORE_SALES: 'Ventas en tienda', STORE_VISITS: 'Visitas a tienda', SALESFORCE: 'Salesforce', CLIENT_CALL: 'Llamada (cliente)',
+  THIRD_PARTY_APP_ANALYTICS_CUSTOM: 'Evento de app (terceros)', ANDROID_APP_PRE_REGISTRATION: 'Preregistro en Android',
+};
+const CONV_CATEGORY_ES = {
+  DEFAULT: 'Predeterminada', PAGE_VIEW: 'Vista de página', PURCHASE: 'Compra', SIGNUP: 'Registro', DOWNLOAD: 'Descarga',
+  ADD_TO_CART: 'Añadir al carrito', BEGIN_CHECKOUT: 'Inicio de compra', SUBSCRIBE_PAID: 'Suscripción de pago', PHONE_CALL_LEAD: 'Cliente potencial por llamada',
+  IMPORTED_LEAD: 'Cliente potencial importado', SUBMIT_LEAD_FORM: 'Formulario enviado', BOOK_APPOINTMENT: 'Cita o reserva', REQUEST_QUOTE: 'Solicitud de presupuesto',
+  GET_DIRECTIONS: 'Cómo llegar', OUTBOUND_CLICK: 'Clic saliente', CONTACT: 'Contacto', ENGAGEMENT: 'Interacción', STORE_VISIT: 'Visita a tienda',
+  STORE_SALE: 'Venta en tienda', QUALIFIED_LEAD: 'Cliente potencial cualificado', CONVERTED_LEAD: 'Cliente potencial convertido',
+};
+const convCategoryText = (cat) => CONV_CATEGORY_ES[cat] || campanaEnumText(cat);
+const convTypeText = (type) => CONV_TYPE_ES[type] || campanaEnumText(type);
+const convStatusText = (status) => ({ ENABLED: 'Activa', PAUSED: 'Pausada', HIDDEN: 'Oculta', REMOVED: 'Eliminada' }[status] || campanaEnumText(status));
+
+const CONV_MAX_ACCOUNTS = 40;
+const CONV_PARALLEL = 3; // lecturas a la vez: cada cuenta son 2 llamadas a Google Ads y la cuota es limitada
+
+function ensureConversionesLoaded() {
+  const s = state.conversiones;
+  if (s.accountsStatus !== 'idle') return;
+  s.accountsStatus = 'loading';
+  s.allAccounts = !!currentUser.isAdmin;
+  fetch(s.allAccounts ? '/api/google-ads/accounts' : '/api/google-ads/pacing/watchlist')
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.error || 'Error desconocido.');
+      s.accounts = s.allAccounts
+        ? (data.accounts || []).map((a) => ({ customer_id: a.id, account_name: a.name })).sort((x, y) => String(x.account_name).localeCompare(String(y.account_name)))
+        : (data.watchlist || []);
+      s.accountsStatus = 'ready';
+      if (!s.selected.length && s.accounts.length) s.selected = [s.accounts[0].customer_id];
+      render();
+    })
+    .catch((err) => { s.accountsStatus = 'error'; s.error = err.message || String(err); render(); });
+}
+
+// Lee las cuentas marcadas (hasta CONV_PARALLEL a la vez). Una cuenta que falla no tumba a las demás: queda en `failed`.
+async function loadConversiones() {
+  const s = state.conversiones;
+  const ids = s.selected.slice(0, CONV_MAX_ACCOUNTS);
+  if (!ids.length) { s.error = 'Marca al menos una cuenta.'; s.status = 'error'; render(); return; }
+  const token = ++s.loadToken;
+  s.status = 'loading'; s.error = null; s.results = []; s.failed = []; s.simulated = false; s.search = '';
+  s.progress = { done: 0, total: ids.length };
+  render();
+  const nameOf = (id) => { const acc = s.accounts.find((a) => a.customer_id === id); return (acc && acc.account_name) || id; };
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try {
+        const r = await fetch(`/api/google-ads/conversion-labels?${new URLSearchParams({ customer_id: id }).toString()}`);
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Error desconocido.');
+        if (token !== s.loadToken) return;
+        s.results.push({ accountId: id, accountName: nameOf(id), trackingId: data.tracking_id || '', actions: data.actions || [] });
+        if (data.simulated) s.simulated = true;
+      } catch (err) {
+        if (token !== s.loadToken) return;
+        s.failed.push({ accountId: id, accountName: nameOf(id), error: String((err && err.message) || err).slice(0, 220) });
+      }
+      s.progress.done += 1;
+      if (token === s.loadToken) render();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONV_PARALLEL, ids.length) }, worker));
+  if (token !== s.loadToken) return;
+  const order = (id) => s.accounts.findIndex((a) => a.customer_id === id);
+  s.results.sort((x, y) => order(x.accountId) - order(y.accountId));
+  s.failed.sort((x, y) => order(x.accountId) - order(y.accountId));
+  if (!s.results.length) { s.status = 'error'; s.error = s.failed.length === 1 ? s.failed[0].error : 'No se pudo leer ninguna de las cuentas marcadas.'; }
+  else s.status = 'ready';
+  render();
+}
+
+// Cuentas del selector filtradas por el buscador (nombre o ID).
+function convVisibleAccounts() {
+  const s = state.conversiones;
+  const q = s.accountSearch.trim().toLowerCase();
+  if (!q) return s.accounts;
+  return s.accounts.filter((a) => `${a.account_name || ''} ${a.customer_id}`.toLowerCase().includes(q));
+}
+
+// Una fila por acción de conversión de todas las cuentas leídas, con los datos de su cuenta.
+function conversionesAllRows() {
+  return state.conversiones.results.flatMap((r) => r.actions.map((a) => ({ ...a, accountId: r.accountId, accountName: r.accountName, trackingId: r.trackingId })));
+}
+
+function conversionesFilteredRows() {
+  const s = state.conversiones;
+  const rows = conversionesAllRows();
+  const q = s.search.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((a) => [a.name, a.id, a.label, a.conversion_id, a.accountName, a.accountId, convTypeText(a.type)].join(' ').toLowerCase().includes(q));
+}
+
+function downloadConversionesCsv() {
+  const s = state.conversiones;
+  if (!s.results.length) return;
+  const rows = [['Cuenta', 'ID de la cuenta', 'ID de conversión de la cuenta', 'ID de la acción', 'Nombre', 'Estado', 'Tipo', 'Categoría', 'Principal', 'ID de conversión', 'Etiqueta (label)', 'send_to']];
+  conversionesFilteredRows().forEach((a) => rows.push([
+    a.accountName, a.accountId, a.trackingId, a.id, a.name, convStatusText(a.status), convTypeText(a.type), convCategoryText(a.category), a.primary_for_goal ? 'Sí' : 'No',
+    a.conversion_id, a.label, (a.send_to || []).join(' | '),
+  ]));
+  const who = s.results.length === 1 ? cambiosSlug(s.results[0].accountName) : `${s.results.length}-cuentas`;
+  engine.downloadCsv(`etiquetas_conversion_${who}_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+}
+
+function renderConversionesPage() {
+  const s = state.conversiones;
+  ensureConversionesLoaded();
+
+  const matches = s.accountsStatus === 'ready' ? convVisibleAccounts() : [];
+  const shown = matches.slice(0, 150);
+  const picked = new Set(s.selected);
+  const canMarkAll = matches.length > 0 && matches.length <= CONV_MAX_ACCOUNTS;
+  const list = shown.length
+    ? shown.map((a) => `<label style="display:flex;align-items:center;gap:8px;font-weight:400;padding:3px 0;cursor:pointer"><input type="checkbox" data-conv-acct="${escapeHtml(a.customer_id)}" ${picked.has(a.customer_id) ? 'checked' : ''} /><span>${escapeHtml(a.account_name || a.customer_id)} <span style="opacity:.6">(${escapeHtml(a.customer_id)})</span></span></label>`).join('')
+    : '<p class="footnote" style="margin:6px 0">Ninguna cuenta coincide.</p>';
+  const hint = s.allAccounts
+    ? `<p class="field-hint" style="max-width:420px">Todas las cuentas del MCC. Solo las acciones de <strong>sitio web</strong> tienen etiqueta; las importadas, las llamadas y las de apps o GA4 salen sin ella.</p>`
+    : `<p class="field-hint" style="max-width:420px">Cuentas de tu lista de <strong>Ritmo de consumo</strong>. Solo las acciones de <strong>sitio web</strong> tienen etiqueta; las importadas, las llamadas y las de apps o GA4 salen sin ella.</p>`;
+  const busy = s.status === 'loading';
+  const controls = `
+    <div class="card control-panel align-end">
+      <div class="field" style="min-width:380px">
+        <label>Cuentas</label>
+        <input type="text" id="conv-account-search" placeholder="Buscar por nombre o ID…" value="${escapeHtml(s.accountSearch)}" style="width:380px" ${s.accountsStatus === 'ready' ? '' : 'disabled'} />
+        <div id="conv-acct-list" style="width:380px;max-height:230px;overflow:auto;border:1px solid var(--gray-200);border-radius:8px;padding:6px 12px;margin-top:6px;background:var(--white)">${s.accountsStatus === 'ready' ? list : '<p class="footnote" style="margin:6px 0">…</p>'}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+          <button class="btn-outline xs" data-action="conv-acct-all" ${canMarkAll ? '' : 'disabled'} title="${canMarkAll ? '' : `Se pueden marcar todas solo cuando hay ${CONV_MAX_ACCOUNTS} o menos a la vista`}">Marcar las ${matches.length} a la vista</button>
+          <button class="btn-outline xs" data-action="conv-acct-none" ${s.selected.length ? '' : 'disabled'}>Quitar marcas</button>
+          <span class="footnote">${s.selected.length} marcada${s.selected.length === 1 ? '' : 's'} · máximo ${CONV_MAX_ACCOUNTS} por consulta</span>${matches.length > shown.length ? `<span class="footnote"> · mostrando ${shown.length} de ${matches.length}, afina la búsqueda</span>` : ''}
+        </div>
+      </div>
+      <button class="btn-accent" data-action="conv-load" ${busy || !s.selected.length || s.selected.length > CONV_MAX_ACCOUNTS ? 'disabled' : ''}>Consultar</button>
+      ${hint}
+    </div>`;
+
+  const errorHtml = s.error ? `<div class="error-panel" style="margin-bottom:16px">${escapeHtml(s.error)}</div>` : '';
+  if (s.accountsStatus === 'idle' || s.accountsStatus === 'loading') {
+    return `${controls}<div class="card state-panel loading"><div class="spinner"></div><p>Leyendo tus cuentas…</p></div>`;
+  }
+  if (s.accountsStatus === 'error') return `${controls}${errorHtml}`;
+  if (!s.accounts.length) {
+    if (s.allAccounts) return `<div class="card state-panel idle">${icon('tag', 30)}<p>No se encontraron cuentas en el MCC.</p></div>`;
+    return `
+      <div class="card state-panel idle">
+        ${icon('tag', 30)}
+        <p>Tu lista de Ritmo de consumo está vacía. Agrega ahí las cuentas que quieras ver y vuelve a esta sección.</p>
+        <button class="btn-outline" data-action="camp-go-pacing">Ir a Ritmo de consumo</button>
+      </div>`;
+  }
+  if (busy) return `${controls}<div class="card state-panel loading"><div class="spinner"></div><p>Trayendo las acciones de conversión… (${s.progress.done} de ${s.progress.total})</p></div>`;
+  const failedHtml = s.failed.length
+    ? `<div class="error-panel" style="margin-bottom:16px"><strong>${s.failed.length === 1 ? 'Una cuenta no se pudo leer:' : `${s.failed.length} cuentas no se pudieron leer:`}</strong><ul style="margin:6px 0 0 18px">${s.failed.map((f) => `<li>${escapeHtml(f.accountName)} (${escapeHtml(f.accountId)}): ${escapeHtml(f.error)}</li>`).join('')}</ul></div>` : '';
+  if (s.status === 'error') return `${controls}${errorHtml}${failedHtml}`;
+  if (s.status !== 'ready') return `${controls}<div class="card state-panel idle">${icon('tag', 30)}<p>Marca una o varias cuentas y pulsa Consultar.</p></div>`;
+
+  const sim = s.simulated ? `<div class="ok-panel" style="margin:10px 0"><strong>Modo simulado.</strong> La API de Google Ads no está configurada en el servidor: son acciones de ejemplo.</div>` : '';
+  const all = conversionesAllRows();
+  const rows = conversionesFilteredRows();
+  const withTag = all.filter((a) => a.has_tag).length;
+  const ids = [...new Set([...all.filter((a) => a.conversion_id).map((a) => a.conversion_id), ...s.results.map((r) => r.trackingId).filter(Boolean)])];
+  const idValue = ids.length === 0 ? 'N/D' : ids.length === 1 ? escapeHtml(ids[0]) : `${ids.length} distintos`;
+  const idSub = ids.length > 1 ? escapeHtml(ids.slice(0, 4).join(', ') + (ids.length > 4 ? '…' : '')) : '';
+  const multi = s.results.length > 1;
+  const card = (label, value, sub) => `<div class="card stat-card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div>${sub ? `<div class="stat-sub">${sub}</div>` : ''}</div>`;
+  const cards = `
+    <div class="stat-grid">
+      ${card('Cuentas leídas', fmtInt(s.results.length), '')}
+      ${card('Acciones de conversión', fmtInt(all.length), 'sin contar las eliminadas')}
+      ${card('Con etiqueta', fmtInt(withTag), 'acciones de sitio web')}
+      ${card('Sin etiqueta', fmtInt(all.length - withTag), 'importadas, llamadas, apps o GA4')}
+      ${card('ID de conversión', idValue, idSub)}
+    </div>`;
+
+  const rowsHtml = rows.map((a) => `
+    <tr>
+      ${multi ? `<td style="min-width:180px">${escapeHtml(a.accountName)}<div class="field-hint">${escapeHtml(a.accountId)}</div></td>` : ''}
+      <td style="min-width:220px">${escapeHtml(a.name)}<div class="field-hint">${escapeHtml(a.id)}</div></td>
+      <td>${escapeHtml(convStatusText(a.status))}${a.primary_for_goal ? '<div class="field-hint">Principal</div>' : ''}</td>
+      <td>${escapeHtml(convTypeText(a.type))}<div class="field-hint">${escapeHtml(convCategoryText(a.category))}</div></td>
+      <td style="white-space:nowrap">${a.has_tag ? escapeHtml(a.conversion_id) : '—'}</td>
+      <td style="white-space:nowrap">${a.has_tag ? `<code>${escapeHtml(a.label)}</code>${(a.send_to || []).length > 1 ? `<div class="field-hint">+${(a.send_to || []).length - 1}</div>` : ''}` : '—'}</td>
+    </tr>`).join('');
+  const title = multi ? `${s.results.length} cuentas · acciones de conversión (${fmtInt(rows.length)})` : `${escapeHtml(s.results[0].accountName)} · acciones de conversión (${fmtInt(rows.length)})`;
+  const table = `
+    <div class="card table-panel">
+      <div class="table-panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <h3>${title}</h3>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="text" id="conv-search" placeholder="Cuenta, acción, ID o etiqueta…" value="${escapeHtml(s.search)}" style="width:240px" />
+          <button class="btn-outline xs" data-action="conv-csv" ${rows.length ? '' : 'disabled'}>Descargar CSV</button>
+        </div>
+      </div>
+      <div class="table-scroll" style="max-height:620px">
+        <table>
+          <thead><tr>${multi ? '<th>Cuenta</th>' : ''}<th>Acción</th><th>Estado</th><th>Tipo</th><th>ID de conversión</th><th>Etiqueta (label)</th></tr></thead>
+          <tbody>${rowsHtml || `<tr><td colspan="${multi ? 6 : 5}" class="footnote">Ninguna acción coincide con la búsqueda.</td></tr>`}</tbody>
+        </table>
+      </div>
+    </div>`;
+  return `${controls}${sim}${failedHtml}${cards}${table}`;
+}
+
 function renderCambiosPage() {
   const s = state.cambios;
   ensureCambiosLoaded();
@@ -20518,6 +20746,21 @@ function bindEvents() {
   [['cf-user', 'user'], ['cf-client', 'client'], ['cf-resource', 'resource'], ['cf-operation', 'operation'], ['cf-campaign', 'campaign']].forEach(([id, key]) => {
     camOn(id, 'change', (e) => { state.cambios.filters[key] = e.target.value; state.cambios.limit = CAMBIOS_PAGE_SIZE; render(); });
   });
+  camOn('conv-account-search', 'input', (e) => { state.conversiones.accountSearch = e.target.value; render(); hotelRefocus('conv-account-search'); });
+  document.querySelectorAll('[data-conv-acct]').forEach((box) => {
+    box.addEventListener('change', (e) => {
+      const c = state.conversiones;
+      const id = e.target.dataset.convAcct;
+      if (e.target.checked && !c.selected.includes(id) && c.selected.length >= CONV_MAX_ACCOUNTS) { e.target.checked = false; return; }
+      c.selected = e.target.checked ? [...c.selected, id] : c.selected.filter((x) => x !== id);
+      const list = document.getElementById('conv-acct-list');
+      const top = list ? list.scrollTop : 0;
+      render();
+      const again = document.getElementById('conv-acct-list');
+      if (again) again.scrollTop = top; // que la lista no salte al inicio al marcar una cuenta
+    });
+  });
+  camOn('conv-search', 'input', (e) => { state.conversiones.search = e.target.value; render(); hotelRefocus('conv-search'); });
   camOn('cf-search', 'input', (e) => { state.cambios.filters.search = e.target.value; state.cambios.limit = CAMBIOS_PAGE_SIZE; render(); hotelRefocus('cf-search'); });
 
   // Anuncios nuevos
@@ -21601,6 +21844,16 @@ function handleAction(action) {
     case 'camp-detail-html': downloadCampanaDetailHtml(); break;
     case 'camp-go-pacing': state.page = 'pacing'; render(); break;
     case 'cambios-load': loadCambios(); break;
+    case 'conv-load': loadConversiones(); break;
+    case 'conv-acct-all': {
+      const c = state.conversiones;
+      const vis = convVisibleAccounts();
+      if (vis.length && vis.length <= CONV_MAX_ACCOUNTS) c.selected = [...new Set([...c.selected, ...vis.map((a) => a.customer_id)])].slice(0, CONV_MAX_ACCOUNTS);
+      render();
+      break;
+    }
+    case 'conv-acct-none': state.conversiones.selected = []; render(); break;
+    case 'conv-csv': downloadConversionesCsv(); break;
     case 'nua-mcc-load': nuaLoadMccGroups(); break;
     case 'nua-mcc-clear': nuaClearMcc(); break;
     case 'nua-acc-all': nuaSelectAccounts(true); break;
@@ -22227,6 +22480,8 @@ fetch('/api/me').then((r) => r.json()).then((data) => {
   if (navAnuncios && (currentUser.isAdmin || currentUser.isSuperAdmin)) navAnuncios.style.display = ''; // abierta a administradores desde 2026-11-23
   const navCambios = document.getElementById('nav-cambios');
   if (navCambios) navCambios.style.display = '';
+  const navConversiones = document.getElementById('nav-conversiones');
+  if (navConversiones) navConversiones.style.display = '';
   const navHoteles = document.getElementById('nav-hoteles');
   if (navHoteles && HOTEL_SECTION_VISIBLE && currentUser.isSuperAdmin) navHoteles.style.display = '';
   const navSeguridad = document.getElementById('nav-seguridad');

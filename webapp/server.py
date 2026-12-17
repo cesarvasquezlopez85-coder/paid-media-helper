@@ -1821,6 +1821,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_google_ads_account_changes(parse_qs(parsed.query))
             return
 
+        if path == "/api/google-ads/conversion-labels":
+            if not self._require_auth_json():
+                return
+            self._handle_google_ads_conversion_labels(parse_qs(parsed.query))
+            return
+
         if path == "/api/google-ads/audiences":
             if not self._require_super_admin_json():
                 return
@@ -4304,6 +4310,27 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             data = google_ads_client.fetch_account_changes(customer_id, days)
             self._send_json(200, {**data, "simulated": False, "currency": google_ads_client.fetch_customer_currency(customer_id)})
+        except Exception as e:  # noqa: BLE001 — nunca tumbar el server por un error de la API externa
+            self._send_google_ads_error(e)
+
+    def _handle_google_ads_conversion_labels(self, query):
+        # Acciones de conversión de una cuenta con su ID de conversión (AW-) y su etiqueta (label). Solo lectura.
+        customer_id = (query.get("customer_id") or [""])[0].strip()
+
+        if not google_ads_client.is_configured():
+            self._send_json(200, {**google_ads_client.simulated_conversion_labels(), "simulated": True})
+            return
+
+        if not customer_id.isdigit():
+            self._send_json(400, {"error": "Falta o es inválido el parámetro customer_id."})
+            return
+        user = self._get_current_user()
+        if not self._user_can_access_account(user, customer_id):
+            self._send_json(403, {"error": "No tienes acceso a esta cuenta de Google Ads."})
+            return
+        try:
+            data = google_ads_client.fetch_conversion_labels(customer_id)
+            self._send_json(200, {**data, "simulated": False})
         except Exception as e:  # noqa: BLE001 — nunca tumbar el server por un error de la API externa
             self._send_google_ads_error(e)
 
