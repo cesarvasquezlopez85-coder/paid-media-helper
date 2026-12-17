@@ -1319,8 +1319,11 @@ export function parseFlexibleDate(raw, order) {
     const serial = parseFloat(s);
     if (serial > 20000 && serial < 80000) {
       const excelEpochMs = Date.UTC(1899, 11, 30);
-      const d = new Date(excelEpochMs + serial * 86400000);
-      if (!Number.isNaN(d.getTime())) return d;
+      const u = new Date(excelEpochMs + serial * 86400000);
+      // El serial se calcula en UTC, pero el resto del código lee la fecha con los métodos locales
+      // (getDay, getMonth…): en un huso horario al oeste de UTC (Colombia, México…) el día caería
+      // uno antes. Se devuelve la medianoche LOCAL del mismo día de calendario, como las demás ramas.
+      if (!Number.isNaN(u.getTime())) return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate());
     }
   }
 
