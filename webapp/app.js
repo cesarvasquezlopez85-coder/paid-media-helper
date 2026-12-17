@@ -1442,7 +1442,7 @@ function renderRendApiPanel() {
     </div>
     <div class="field">
       <label>...o escribe el ID de la cuenta</label>
-      <input type="text" id="rend-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+      <input type="text" id="rend-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       <p class="field-hint">Si escribes un ID aquí, se usa este en vez del seleccionado arriba — útil si ya lo tienes copiado y no quieres buscarlo en la lista.</p>
     </div>
     <div style="display:flex;gap:24px;flex-wrap:nowrap">
@@ -2394,7 +2394,7 @@ function renderCompareApiPanel() {
     </div>
     <div class="field">
       <label>...o escribe el ID de la cuenta</label>
-      <input type="text" id="compare-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+      <input type="text" id="compare-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
     </div>
     <div class="field">
       <label>Periodo actual — desde/hasta</label>
@@ -2702,7 +2702,7 @@ function renderComparePageBody() {
   const allHotels = [...new Set([...s.current.rows, ...s.previous.rows].map(compareHotelOf).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   const showHotelFilter = allHotels.length > 1 && hotelSummaryHtml !== '';
   const hotelByHint = s.hotelBy === 'nombre'
-    ? (hotelSummaryHtml ? 'El hotel se toma de lo que va antes del primer " - " del nombre de la campaña (por ejemplo "Estelar Hoteles - CO:es - Search" → Estelar Hoteles). Sirve si tus campañas se nombran así.'
+    ? (hotelSummaryHtml ? 'El hotel se toma de lo que va antes del primer " - " del nombre de la campaña (por ejemplo "Hoteles Demo - CO:es - Search" → Hoteles Demo). Sirve si tus campañas se nombran así.'
       : 'Con este corte no se forman al menos 2 grupos distintos (o cada campaña sería su propio hotel). Revisa cómo se nombran las campañas.')
     : (hotelSummaryHtml ? 'Cada hotel es una de las cuentas elegidas.' : 'Con una sola cuenta o con archivos, elige "Por nombre de campaña" para ver el resumen por hotel.');
   const campaignFilterHtml = `
@@ -3177,7 +3177,7 @@ function renderOpportunityApiPanel() {
 
     <div class="field">
       <label>...o escribe el ID de la cuenta</label>
-      <input type="text" id="opp-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+      <input type="text" id="opp-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
     </div>
     <div style="display:flex;gap:24px;flex-wrap:nowrap">
       <div class="field">
@@ -3203,8 +3203,8 @@ function renderOpportunityApiPanel() {
 
 // El export de Google Ads no trae una columna de hotel/propiedad — se
 // deriva del nombre de campaña, tomando lo que hay antes del primer
-// " - " (así vienen nombradas las cuentas reales, ej. "Estelar Hoteles -
-// CO:es - PMAX Corpo" → hotel "Estelar Hoteles"). Si el nombre no tiene
+// " - " (así vienen nombradas las cuentas reales, ej. "Hoteles Demo -
+// CO:es - PMAX Corpo" → hotel "Hoteles Demo"). Si el nombre no tiene
 // ese separador, se usa el nombre completo.
 function deriveHotelName(campaign) {
   const idx = campaign.indexOf(' - ');
@@ -4541,12 +4541,12 @@ function renderNegPageBody() {
     <div class="card control-panel">
       <div class="field" style="flex:1;min-width:240px">
         <label>Terminos de la campaña (lo que si debe ir)</label>
-        <textarea id="neg-core" rows="3" style="width:100%;resize:vertical" placeholder="ej. estelar&#10;manzanillo">${escapeHtml(s.core)}</textarea>
-        <p class="field-hint">Una palabra o frase corta por línea, no la frase completa. Un término de búsqueda se mantiene si contiene <em>alguna</em> de estas líneas — mientras más corta la línea, más variantes reales captura (ej. usa <code>click clack</code> en vez de <code>click clack bogota</code>, si no cada búsqueda tendría que traer las tres palabras juntas y en ese orden para calzar).</p>
+        <textarea id="neg-core" rows="3" style="width:100%;resize:vertical" placeholder="ej. demo&#10;playa norte">${escapeHtml(s.core)}</textarea>
+        <p class="field-hint">Una palabra o frase corta por línea, no la frase completa. Un término de búsqueda se mantiene si contiene <em>alguna</em> de estas líneas — mientras más corta la línea, más variantes reales captura (ej. usa <code>apartamentos demo</code> en vez de <code>apartamentos demo bogota</code>, si no cada búsqueda tendría que traer las tres palabras juntas y en ese orden para calzar).</p>
       </div>
       <div class="field" style="flex:1;min-width:240px">
         <label>Define los terminos de busqueda que no deben ir (Opcional)</label>
-        <textarea id="neg-exceptions" rows="3" style="width:100%;resize:vertical" placeholder="ej. manzanillo del mar">${escapeHtml(s.exceptions)}</textarea>
+        <textarea id="neg-exceptions" rows="3" style="width:100%;resize:vertical" placeholder="ej. playa norte del mar">${escapeHtml(s.exceptions)}</textarea>
         <p class="field-hint">Para términos que coinciden con una línea de arriba pero sabes que no aplican (ej. otra sede de la marca, otra ciudad) — en vez de mantenerse solos, pasan a "revisar" para que los decidas a mano.</p>
       </div>
     </div>
@@ -4714,7 +4714,7 @@ function renderNegApiPanel(fetchAction = 'neg-api-fetch', fetchLabel = 'Traer t�
     </div>
     <div class="field">
       <label>...o escribe el ID de la cuenta</label>
-      <input type="text" id="neg-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+      <input type="text" id="neg-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
     </div>
     <div class="field">
       <label>Periodo</label>
@@ -5764,8 +5764,8 @@ function renderNegAiTab() {
 
   return `
     <div class="card control-panel">
-      ${ctxField('neg-ai-marca', 'Hotel o marca (lo que NUNCA se debe negativizar)', 'ej. estelar&#10;hotel estelar cartagena', 'Una por línea. Ningún término que lleve estas palabras se recomendará negativizar, y ninguna negativa puede ser igual a ellas.', 3)}
-      ${ctxField('neg-ai-destino', 'Destino o ciudad', 'ej. cartagena&#10;manzanillo', 'Una por línea. Sirve para detectar búsquedas de otras ciudades.', 3)}
+      ${ctxField('neg-ai-marca', 'Hotel o marca (lo que NUNCA se debe negativizar)', 'ej. demo&#10;hotel demo cartagena', 'Una por línea. Ningún término que lleve estas palabras se recomendará negativizar, y ninguna negativa puede ser igual a ellas.', 3)}
+      ${ctxField('neg-ai-destino', 'Destino o ciudad', 'ej. cartagena&#10;playa norte', 'Una por línea. Sirve para detectar búsquedas de otras ciudades.', 3)}
       ${ctxField('neg-ai-ofrece', 'Qué ofrece (opcional)', 'ej. hotel frente al mar, todo incluido, para familias', '', 3)}
       ${ctxField('neg-ai-no_ofrece', 'Qué NO ofrece o no quieres atraer (opcional)', 'ej. hostales, apartamentos por días, eventos corporativos', '', 3)}
     </div>
@@ -7068,7 +7068,7 @@ function renderRoasApiPanel() {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="roas-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="roas-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       <div style="display:flex;gap:24px;flex-wrap:nowrap">
         <div class="field">
@@ -7486,7 +7486,7 @@ function renderRecsApiPanel() {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="recs-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="recs-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       <button class="btn-accent" data-action="recs-api-fetch">Traer recomendaciones</button>
       ${a.error ? `<div class="error-panel" style="margin-top:10px"><strong>No se pudo traer las recomendaciones.</strong> ${escapeHtml(a.error)}</div>` : ''}
@@ -7904,7 +7904,7 @@ function renderIaMaxApiPanel() {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="iamax-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="iamax-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       <div class="field">
         <label style="display:flex;align-items:center;gap:8px;font-weight:400">
@@ -9252,7 +9252,7 @@ function renderHotelApiPanel(opts) {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="hotel-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="hotel-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       <div style="display:flex;gap:24px;flex-wrap:nowrap">
         <div class="field">
@@ -9621,7 +9621,7 @@ function hotelRankSortedItems() {
   return [...hotelSortByValue(ready, (it) => f(it.data.summary), r.dir.price), ...rest];
 }
 
-// El código del hotel es lo último del nombre de la cuenta: «Estelar Medellín - aptosmedellin» → aptosmedellin, «GHA-CPC-armony:CO» → armony.
+// El código del hotel es lo último del nombre de la cuenta: «Hotel Demo - hoteldemo» → hoteldemo, «GHA-CPC-demo:CO» → demo.
 function hotelCodeFromName(name) {
   const raw = String(name || '').replace(/:[A-Za-z]{1,3}$/, '').trim();
   const segs = raw.split(/\s*[-–—]\s*/).map((x) => x.trim()).filter(Boolean);
@@ -10721,7 +10721,7 @@ function renderContentExclusionsApiPanel() {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="exclusiones-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="exclusiones-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       <button class="btn-accent" data-action="exclusiones-api-fetch">Traer exclusiones</button>
       ${a.error ? `<div class="error-panel" style="margin-top:10px"><strong>No se pudo traer los datos.</strong> ${escapeHtml(a.error)}</div>` : ''}
@@ -11464,7 +11464,7 @@ function renderKeywordPlannerApiPanel() {
       </div>
       <div class="field">
         <label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="kwp-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" />
+        <input type="text" id="kwp-api-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" />
       </div>
       ${a.error ? `<div class="error-panel" style="margin-top:10px">${escapeHtml(a.error)}</div>` : ''}
     </div>`;
@@ -13072,7 +13072,7 @@ function renderAuditForm() {
       <div class="field"><label>Cuenta${mccFilterActive ? ` (${visible.length} en "${escapeHtml(a.mcc.selectedName)}")` : ''}</label>
         <select id="audit-account" style="width:320px">${options}</select></div>
       <div class="field"><label>...o escribe el ID de la cuenta</label>
-        <input type="text" id="audit-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 6862893390" style="width:160px" /></div>
+        <input type="text" id="audit-account-manual" value="${escapeHtml(a.accountIdManual)}" placeholder="ej. 1234567890" style="width:160px" /></div>
       <div class="field"><label>Periodo</label>
         <select id="audit-days"><option value="30" ${a.days == 30 ? 'selected' : ''}>Últimos 30 días</option><option value="60" ${a.days == 60 ? 'selected' : ''}>Últimos 60 días</option><option value="90" ${a.days == 90 ? 'selected' : ''}>Últimos 90 días</option></select></div>`;
   }
@@ -13086,8 +13086,8 @@ function renderAuditForm() {
     </div>
     <div class="card control-panel align-end" style="flex-wrap:wrap;gap:16px 24px">
       <h3 class="section-title" style="margin:0;width:100%">Cuestionario del hotel</h3>
-      <div class="field"><label>Nombre del hotel (para el informe)</label>${txt('hotel_name', 'ej. Hotel Estelar Cartagena')}</div>
-      <div class="field"><label>Términos de marca en las búsquedas</label>${txt('brand_terms', 'ej. estelar, hotel estelar', 220)}</div>
+      <div class="field"><label>Nombre del hotel (para el informe)</label>${txt('hotel_name', 'ej. Hotel Demo Cartagena')}</div>
+      <div class="field"><label>Términos de marca en las búsquedas</label>${txt('brand_terms', 'ej. demo, hotel demo', 220)}</div>
       <div class="field"><label>Palabras que marcan una campaña de marca</label>${txt('brand_campaign_words', 'marca, brand, branded, brnd', 220)}</div>
       ${s.report && s.report.score.by_area['Performance Max'] ? `<div class="field"><label>¿Usas feed de Hotel Center con PMax?</label>${sel('hotel_feed', AUDIT_FEED)}
         <span class="field-hint">Con feed, las revisiones de imágenes, video y calidad de recursos (P3, P5, P6) pasan a informativas.</span></div>` : ''}
@@ -13160,8 +13160,8 @@ const AUDIT_NAME_LEAD = new Set(['gha', 'cpc', 'sem', 'ppc', 'ads']);
 const AUDIT_NAME_TAIL = new Set(['cpc', 'cops', 'cop', 'sem', 'ppc', 'usd', 'eur', 'gbp', 'mxn', 'clp', 'pen', 'ars', 'brl', 'ads']);
 const AUDIT_NAME_GENERIC = new Set(['hotel', 'hoteles', 'hotels', 'hostal', 'resort']);
 
-// Los nombres de cuenta suelen ser «Hotel - código» («Estelar Playa Manzanillo - playamanzanillo»), con monedas al final
-// («GHL Hotel Montería COPS - ghlmonteria») o solo «GHA-CPC-código» («GHA-CPC-armony»). Se toma el nombre del hotel (lo que va
+// Los nombres de cuenta suelen ser «Hotel - código» («Hotel Demo Playa Norte - hoteldemo»), con monedas al final
+// («Hotel Demo COPS - hoteldemo») o solo «GHA-CPC-código» («GHA-CPC-demo»). Se toma el nombre del hotel (lo que va
 // antes del primer « - ») o, si solo hay código, el código. La marca es ese nombre en minúsculas, sin tildes y sin espacios,
 // sin el «Hotel» del principio; no se agrega la primera palabra suelta porque en nombres como «Playa Grande Resort» sería genérica.
 function auditDeduceBrand(name) {
@@ -21984,10 +21984,10 @@ function handleAction(action) {
     case 'neg-demo': {
       state.neg.status = 'loading'; state.neg.error = null; state.neg.fileName = 'negativos_ejemplo.csv';
       // Los cuadros de términos núcleo/excepciones empiezan en blanco (para
-      // no arrastrar los de Estelar a otras cuentas) — el botón de ejemplo
+      // no arrastrar los de Demo a otras cuentas) — el botón de ejemplo
       // los rellena con los términos que corresponden a ese dataset de ejemplo.
-      if (!state.neg.core.trim()) state.neg.core = 'estelar\nmanzanillo';
-      if (!state.neg.exceptions.trim()) state.neg.exceptions = 'manzanillo del mar';
+      if (!state.neg.core.trim()) state.neg.core = 'demo\nplaya norte';
+      if (!state.neg.exceptions.trim()) state.neg.exceptions = 'playa norte del mar';
       render();
       setTimeout(() => runNegAnalysis(engine.SAMPLE_SEARCH_TERMS_CSV, 'negativos_ejemplo.csv'), 250);
       break;

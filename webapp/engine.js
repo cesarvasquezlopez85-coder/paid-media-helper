@@ -1024,7 +1024,7 @@ export function extractSignals(html, url) {
 }
 
 // Evita duplicar texto cuando la oferta detectada ya forma parte de la
-// keyword (p. ej. keyword "Todo Incluido en Playa Manzanillo" + oferta
+// keyword (p. ej. keyword "Todo Incluido en Playa Norte" + oferta
 // "Todo Incluido" produciría "Todo Incluido en Todo Incluido en...").
 function pickOffer(offers, keyword, i) {
   const kwNorm = normalizeAccents(keyword || "");
@@ -1047,7 +1047,7 @@ function stripBrandAndDangling(text, brand) {
 // Corta la marca del H1/keyword para no repetirla en plantillas tipo
 // "{brand}: {keyword}". Si al quitar la marca (y las preposiciones colgantes
 // que quedan, ver stripBrandAndDangling) sobra muy poco — como el H1 real de
-// estelarplayamanzanillo.com, "ESTELAR Playa Manzanillo en Colombia", que
+// hotelesdemo.example, "HOTEL DEMO Playa Norte en Colombia", que
 // tras quitar la marca solo deja "Colombia" — se intenta lo mismo con el
 // <title> de la página, que suele traer más contenido de valor (ofertas,
 // ciudad) antes del sufijo de marca.
@@ -1181,7 +1181,7 @@ export function generateDescriptions(signals, n = 10) {
 // Datos de ejemplo listos para un clic — permiten demostrar cada función
 // sin depender de que el usuario tenga un archivo real a la mano.
 export const SAMPLE_CAMPAIGN_CSV = `Campaign,Campaign status,Budget,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Cost / conv.,Conv. rate,Search Lost IS (budget),Search Lost IS (rank)
-Search - Marca Estelar Manzanillo,Enabled,$50.00,12000,480,4.00%,$0.35,$168.00,22,$7.64,4.58%,2.00%,3.00%
+Search - Marca Hotel Demo Playa Norte,Enabled,$50.00,12000,480,4.00%,$0.35,$168.00,22,$7.64,4.58%,2.00%,3.00%
 Search - Habitaciones Cartagena,Enabled,$80.00,9000,300,3.33%,$1.20,$360.00,6,$60.00,2.00%,5.00%,8.00%
 Search - Genérico Hoteles Caribe,Enabled,$60.00,15000,180,1.20%,$0.90,$162.00,9,$18.00,5.00%,4.00%,6.00%
 Display - Remarketing,Enabled,$30.00,200000,800,0.40%,$0.15,$120.00,15,$8.00,1.88%,0.00%,0.00%
@@ -1199,7 +1199,7 @@ Total: all campaigns,--,,313000,3615,,,"$2,139.00",125,,,,`;
 // de periodos con un clic, sin depender de que el usuario tenga a mano dos
 // archivos reales.
 export const SAMPLE_CAMPAIGN_CSV_PREVIOUS = `Campaign,Campaign status,Budget,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Cost / conv.,Conv. rate,Search Lost IS (budget),Search Lost IS (rank)
-Search - Marca Estelar Manzanillo,Enabled,$50.00,11500,460,4.00%,$0.30,$138.00,25,$5.52,5.43%,1.00%,2.00%
+Search - Marca Hotel Demo Playa Norte,Enabled,$50.00,11500,460,4.00%,$0.30,$138.00,25,$5.52,5.43%,1.00%,2.00%
 Search - Habitaciones Cartagena,Enabled,$80.00,8800,290,3.30%,$1.15,$333.50,7,$47.64,2.41%,4.00%,7.00%
 Search - Genérico Hoteles Caribe,Enabled,$60.00,14500,175,1.21%,$0.88,$154.00,9,$17.11,5.14%,3.00%,5.00%
 Display - Remarketing,Enabled,$30.00,195000,780,0.40%,$0.15,$117.00,15,$7.80,1.92%,0.00%,0.00%
@@ -1215,7 +1215,7 @@ Total: all campaigns,--,,305230,3610,,,"$2,017.94",138,,,,`;
 // ingresos (Search Impr. Share, Conv. value, Bid Strategy) — solo para
 // demostrar esa sección con un clic.
 export const SAMPLE_CAMPAIGN_CSV_OPPORTUNITY = `Campaign,Campaign status,Budget,Impr.,Clicks,CTR,Avg. CPC,Cost,Conversions,Cost / conv.,Conv. rate,Search Lost IS (budget),Search Lost IS (rank),Search Impr. Share,Conv. value,Bid Strategy Type
-Search - Marca Estelar Manzanillo,Enabled,$50.00,12000,480,4.00%,$0.35,$168.00,22,$7.64,4.58%,2.00%,3.00%,90.00%,6600.00,Target ROAS
+Search - Marca Hotel Demo Playa Norte,Enabled,$50.00,12000,480,4.00%,$0.35,$168.00,22,$7.64,4.58%,2.00%,3.00%,90.00%,6600.00,Target ROAS
 Search - Habitaciones Cartagena,Enabled,$80.00,9000,300,3.33%,$1.20,$360.00,6,$60.00,2.00%,5.00%,8.00%,80.00%,1500.00,Maximize Conversions
 Search - Genérico Hoteles Caribe,Enabled,$60.00,15000,180,1.20%,$0.90,$162.00,9,$18.00,5.00%,4.00%,6.00%,75.00%,1980.00,Maximize Conversions
 Display - Remarketing,Enabled,$30.00,200000,800,0.40%,$0.15,$120.00,15,$8.00,1.88%,0.00%,0.00%,95.00%,2700.00,Maximize Conversion Value
@@ -1228,19 +1228,19 @@ Search - Corporativo,Paused,$25.00,1000,25,2.50%,$0.60,$15.00,1,$15.00,4.00%,0.0
 Total: all campaigns,--,,313000,3615,,,"$2,139.00",125,,,,,,`;
 
 export const SAMPLE_SEARCH_TERMS_CSV = `Search term,Clicks,Impr.,Cost,Conversions
-estelar playa manzanillo,210,3400,240.10,18
-hotel estelar manzanillo cartagena,95,1500,88.40,7
-reservar estelar manzanillo,60,900,52.00,5
-manzanillo del mar apartamentos,42,880,38.75,0
-manzanillo del mar cartagena barrio,25,610,19.90,0
+demo playa norte,210,3400,240.10,18
+hotel demo playa norte cartagena,95,1500,88.40,7
+reservar demo playa norte,60,900,52.00,5
+playa norte del mar apartamentos,42,880,38.75,0
+playa norte del mar cartagena barrio,25,610,19.90,0
 hoteles baratos cartagena,110,4200,96.30,1
 todo incluido cancun,88,3100,71.20,0
 vuelos economicos bogota,54,2000,44.10,0
 que hacer en cartagena gratis,37,1500,28.60,0
-hotel estelar,140,2600,132.90,9
+hotel demo,140,2600,132.90,9
 booking cartagena ofertas,63,1900,55.40,0
 trabajo hotel cartagena,18,700,12.30,0
-estelar apartamentos amoblados bogota,22,610,17.80,0`;
+demo apartamentos amoblados bogota,22,610,17.80,0`;
 
 // Páginas de ejemplo (idénticas en espíritu a las usadas para probar
 // copy_generator.py sin salida a internet) — permiten demostrar la función
@@ -1248,11 +1248,11 @@ estelar apartamentos amoblados bogota,22,610,17.80,0`;
 export const DEMO_PAGES = {
   completa: {
     label: "Ejemplo: página completa (hotel todo incluido)",
-    url: "https://www.hotelesestelar.com/playa-manzanillo",
-    html: `<html><head><title>Hotel Estelar Playa Manzanillo | Todo Incluido Cartagena</title>
-    <meta name="description" content="Reserva tu Todo Incluido en Estelar Playa Manzanillo, Cartagena. Hasta 20% de descuento reservando online."></head>
+    url: "https://www.hotelesdemo.example/playa-norte",
+    html: `<html><head><title>Hotel Demo Playa Norte | Todo Incluido Cartagena</title>
+    <meta name="description" content="Reserva tu Todo Incluido en Hotel Demo Playa Norte, Cartagena. Hasta 20% de descuento reservando online."></head>
     <body>
-    <h1>Todo Incluido en Playa Manzanillo</h1>
+    <h1>Todo Incluido en Playa Norte</h1>
     <h2>Habitaciones frente al mar</h2>
     <h2>3 piscinas y acceso directo a la playa</h2>
     <ul>
@@ -1694,56 +1694,56 @@ export function compareBookingPeriods(currentRows, previousRows) {
 // respecto a cuando se generó este archivo, para que el gráfico "a futuro"
 // siempre tenga datos que mostrar sin depender de subir un archivo real.
 export const SAMPLE_BOOKINGS_CSV = `Alta,Hotel,Canal,Pais,Afiliado,Fecha entrada,Fecha salida
-05/01/2026,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,20/02/2026,24/02/2026
-12/01/2026,Estelar Playa Manzanillo,Directo,Estados Unidos,N/D,15/03/2026,20/03/2026
-18/01/2026,Estelar Playa Manzanillo,Expedia,México,N/D,02/04/2026,06/04/2026
-22/01/2026,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,10/04/2026,13/04/2026
-30/01/2026,Estelar Playa Manzanillo,Agencia,España,Agencia Sol,25/04/2026,29/04/2026
-04/02/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,18/05/2026,21/05/2026
-10/02/2026,Estelar Playa Manzanillo,Booking.com,Argentina,N/D,05/06/2026,10/06/2026
-15/02/2026,Estelar Playa Manzanillo,Expedia,Estados Unidos,N/D,20/06/2026,24/06/2026
-21/02/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,01/07/2026,05/07/2026
-02/03/2026,Estelar Playa Manzanillo,Booking.com,México,N/D,28/07/2026,31/07/2026
-09/03/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,10/08/2026,15/08/2026
-14/03/2026,Estelar Playa Manzanillo,Agencia,Brasil,Agencia Sol,18/08/2026,22/08/2026
-20/03/2026,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,25/08/2026,28/08/2026
-28/03/2026,Estelar Playa Manzanillo,Expedia,España,N/D,03/09/2026,07/09/2026
-05/04/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,12/09/2026,16/09/2026
-12/04/2026,Estelar Playa Manzanillo,Booking.com,Estados Unidos,N/D,20/09/2026,25/09/2026
-19/04/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,05/10/2026,09/10/2026
-26/04/2026,Estelar Playa Manzanillo,Agencia,Argentina,Agencia Sol,15/10/2026,19/10/2026
-03/05/2026,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,22/10/2026,26/10/2026
-10/05/2026,Estelar Playa Manzanillo,Expedia,México,N/D,08/11/2026,12/11/2026
-17/05/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,20/11/2026,24/11/2026
-24/05/2026,Estelar Playa Manzanillo,Booking.com,España,N/D,10/12/2026,15/12/2026
-31/05/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,22/12/2026,28/12/2026
-07/06/2026,Estelar Playa Manzanillo,Booking.com,Estados Unidos,N/D,15/01/2027,20/01/2027
-14/06/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,05/02/2027,09/02/2027
-21/06/2026,Estelar Playa Manzanillo,Expedia,Brasil,N/D,18/02/2027,22/02/2027
-28/06/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,10/03/2027,14/03/2027
-05/07/2026,Estelar Playa Manzanillo,Booking.com,México,N/D,25/08/2026,29/08/2026
-08/07/2026,Estelar Playa Manzanillo,Directo,Colombia,N/D,30/07/2026,02/08/2026
-10/07/2026,Estelar Playa Manzanillo,Agencia,Argentina,Agencia Sol,15/09/2026,19/09/2026`;
+05/01/2026,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,20/02/2026,24/02/2026
+12/01/2026,Hotel Demo Playa Norte,Directo,Estados Unidos,N/D,15/03/2026,20/03/2026
+18/01/2026,Hotel Demo Playa Norte,Expedia,México,N/D,02/04/2026,06/04/2026
+22/01/2026,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,10/04/2026,13/04/2026
+30/01/2026,Hotel Demo Playa Norte,Agencia,España,Agencia Sol,25/04/2026,29/04/2026
+04/02/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,18/05/2026,21/05/2026
+10/02/2026,Hotel Demo Playa Norte,Booking.com,Argentina,N/D,05/06/2026,10/06/2026
+15/02/2026,Hotel Demo Playa Norte,Expedia,Estados Unidos,N/D,20/06/2026,24/06/2026
+21/02/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,01/07/2026,05/07/2026
+02/03/2026,Hotel Demo Playa Norte,Booking.com,México,N/D,28/07/2026,31/07/2026
+09/03/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,10/08/2026,15/08/2026
+14/03/2026,Hotel Demo Playa Norte,Agencia,Brasil,Agencia Sol,18/08/2026,22/08/2026
+20/03/2026,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,25/08/2026,28/08/2026
+28/03/2026,Hotel Demo Playa Norte,Expedia,España,N/D,03/09/2026,07/09/2026
+05/04/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,12/09/2026,16/09/2026
+12/04/2026,Hotel Demo Playa Norte,Booking.com,Estados Unidos,N/D,20/09/2026,25/09/2026
+19/04/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,05/10/2026,09/10/2026
+26/04/2026,Hotel Demo Playa Norte,Agencia,Argentina,Agencia Sol,15/10/2026,19/10/2026
+03/05/2026,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,22/10/2026,26/10/2026
+10/05/2026,Hotel Demo Playa Norte,Expedia,México,N/D,08/11/2026,12/11/2026
+17/05/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,20/11/2026,24/11/2026
+24/05/2026,Hotel Demo Playa Norte,Booking.com,España,N/D,10/12/2026,15/12/2026
+31/05/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,22/12/2026,28/12/2026
+07/06/2026,Hotel Demo Playa Norte,Booking.com,Estados Unidos,N/D,15/01/2027,20/01/2027
+14/06/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,05/02/2027,09/02/2027
+21/06/2026,Hotel Demo Playa Norte,Expedia,Brasil,N/D,18/02/2027,22/02/2027
+28/06/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,10/03/2027,14/03/2027
+05/07/2026,Hotel Demo Playa Norte,Booking.com,México,N/D,25/08/2026,29/08/2026
+08/07/2026,Hotel Demo Playa Norte,Directo,Colombia,N/D,30/07/2026,02/08/2026
+10/07/2026,Hotel Demo Playa Norte,Agencia,Argentina,Agencia Sol,15/09/2026,19/09/2026`;
 
 // Mismo hotel, periodo anterior (menos reservas, mezcla de mercados algo
 // distinta) — solo para demostrar Comparar periodos de Bookings con un
 // clic, sin depender de que el usuario tenga dos archivos reales a mano.
 export const SAMPLE_BOOKINGS_CSV_PREVIOUS = `Alta,Hotel,Canal,Pais,Afiliado,Fecha entrada,Fecha salida
-03/10/2025,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,20/11/2025,23/11/2025
-09/10/2025,Estelar Playa Manzanillo,Directo,Colombia,N/D,02/12/2025,05/12/2025
-15/10/2025,Estelar Playa Manzanillo,Expedia,Estados Unidos,N/D,10/12/2025,14/12/2025
-20/10/2025,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,22/12/2025,27/12/2025
-28/10/2025,Estelar Playa Manzanillo,Directo,México,N/D,08/01/2026,11/01/2026
-02/11/2025,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,15/01/2026,18/01/2026
-08/11/2025,Estelar Playa Manzanillo,Agencia,España,Agencia Sol,25/01/2026,29/01/2026
-14/11/2025,Estelar Playa Manzanillo,Directo,Colombia,N/D,03/02/2026,06/02/2026
-19/11/2025,Estelar Playa Manzanillo,Expedia,Argentina,N/D,14/02/2026,17/02/2026
-25/11/2025,Estelar Playa Manzanillo,Booking.com,Colombia,N/D,22/02/2026,25/02/2026
-01/12/2025,Estelar Playa Manzanillo,Directo,Colombia,N/D,05/03/2026,09/03/2026
-06/12/2025,Estelar Playa Manzanillo,Booking.com,Brasil,N/D,15/03/2026,18/03/2026
-12/12/2025,Estelar Playa Manzanillo,Agencia,Colombia,Agencia Sol,28/03/2026,31/03/2026
-18/12/2025,Estelar Playa Manzanillo,Directo,Estados Unidos,N/D,10/04/2026,14/04/2026
-23/12/2025,Estelar Playa Manzanillo,Expedia,México,N/D,20/04/2026,23/04/2026`;
+03/10/2025,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,20/11/2025,23/11/2025
+09/10/2025,Hotel Demo Playa Norte,Directo,Colombia,N/D,02/12/2025,05/12/2025
+15/10/2025,Hotel Demo Playa Norte,Expedia,Estados Unidos,N/D,10/12/2025,14/12/2025
+20/10/2025,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,22/12/2025,27/12/2025
+28/10/2025,Hotel Demo Playa Norte,Directo,México,N/D,08/01/2026,11/01/2026
+02/11/2025,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,15/01/2026,18/01/2026
+08/11/2025,Hotel Demo Playa Norte,Agencia,España,Agencia Sol,25/01/2026,29/01/2026
+14/11/2025,Hotel Demo Playa Norte,Directo,Colombia,N/D,03/02/2026,06/02/2026
+19/11/2025,Hotel Demo Playa Norte,Expedia,Argentina,N/D,14/02/2026,17/02/2026
+25/11/2025,Hotel Demo Playa Norte,Booking.com,Colombia,N/D,22/02/2026,25/02/2026
+01/12/2025,Hotel Demo Playa Norte,Directo,Colombia,N/D,05/03/2026,09/03/2026
+06/12/2025,Hotel Demo Playa Norte,Booking.com,Brasil,N/D,15/03/2026,18/03/2026
+12/12/2025,Hotel Demo Playa Norte,Agencia,Colombia,Agencia Sol,28/03/2026,31/03/2026
+18/12/2025,Hotel Demo Playa Norte,Directo,Estados Unidos,N/D,10/04/2026,14/04/2026
+23/12/2025,Hotel Demo Playa Norte,Expedia,México,N/D,20/04/2026,23/04/2026`;
 
 // ---------------------------------------------------------------------------
 // Función 7 — Proyección de ventas (regresión + estacionalidad)
@@ -2197,36 +2197,36 @@ export function computeSeasonalForecast(rows, monthsAhead, opts = {}) {
 // estacionalidad de hotel de playa (alta en dic-mar, baja en sep-oct) y
 // ~8.7%/año de crecimiento — para poder probar la Función 7 con un clic.
 export const SAMPLE_REVENUE_CSV = `Mes,Hotel,Ingresos
-2023-01,Estelar Playa Manzanillo,250290000
-2023-02,Estelar Playa Manzanillo,222043000
-2023-03,Estelar Playa Manzanillo,212007000
-2023-04,Estelar Playa Manzanillo,167632000
-2023-05,Estelar Playa Manzanillo,141596000
-2023-06,Estelar Playa Manzanillo,156846000
-2023-07,Estelar Playa Manzanillo,214721000
-2023-08,Estelar Playa Manzanillo,192504000
-2023-09,Estelar Playa Manzanillo,123715000
-2023-10,Estelar Playa Manzanillo,136847000
-2023-11,Estelar Playa Manzanillo,151315000
-2023-12,Estelar Playa Manzanillo,274819000
-2024-01,Estelar Playa Manzanillo,269501000
-2024-02,Estelar Playa Manzanillo,238967000
-2024-03,Estelar Playa Manzanillo,235082000
-2024-04,Estelar Playa Manzanillo,187963000
-2024-05,Estelar Playa Manzanillo,152450000
-2024-06,Estelar Playa Manzanillo,168818000
-2024-07,Estelar Playa Manzanillo,224489000
-2024-08,Estelar Playa Manzanillo,222259000
-2024-09,Estelar Playa Manzanillo,129136000
-2024-10,Estelar Playa Manzanillo,148795000
-2024-11,Estelar Playa Manzanillo,166206000
-2024-12,Estelar Playa Manzanillo,298813000
-2025-01,Estelar Playa Manzanillo,290158000
-2025-02,Estelar Playa Manzanillo,265188000
-2025-03,Estelar Playa Manzanillo,253126000
-2025-04,Estelar Playa Manzanillo,202310000
-2025-05,Estelar Playa Manzanillo,164119000
-2025-06,Estelar Playa Manzanillo,192923000`;
+2023-01,Hotel Demo Playa Norte,250290000
+2023-02,Hotel Demo Playa Norte,222043000
+2023-03,Hotel Demo Playa Norte,212007000
+2023-04,Hotel Demo Playa Norte,167632000
+2023-05,Hotel Demo Playa Norte,141596000
+2023-06,Hotel Demo Playa Norte,156846000
+2023-07,Hotel Demo Playa Norte,214721000
+2023-08,Hotel Demo Playa Norte,192504000
+2023-09,Hotel Demo Playa Norte,123715000
+2023-10,Hotel Demo Playa Norte,136847000
+2023-11,Hotel Demo Playa Norte,151315000
+2023-12,Hotel Demo Playa Norte,274819000
+2024-01,Hotel Demo Playa Norte,269501000
+2024-02,Hotel Demo Playa Norte,238967000
+2024-03,Hotel Demo Playa Norte,235082000
+2024-04,Hotel Demo Playa Norte,187963000
+2024-05,Hotel Demo Playa Norte,152450000
+2024-06,Hotel Demo Playa Norte,168818000
+2024-07,Hotel Demo Playa Norte,224489000
+2024-08,Hotel Demo Playa Norte,222259000
+2024-09,Hotel Demo Playa Norte,129136000
+2024-10,Hotel Demo Playa Norte,148795000
+2024-11,Hotel Demo Playa Norte,166206000
+2024-12,Hotel Demo Playa Norte,298813000
+2025-01,Hotel Demo Playa Norte,290158000
+2025-02,Hotel Demo Playa Norte,265188000
+2025-03,Hotel Demo Playa Norte,253126000
+2025-04,Hotel Demo Playa Norte,202310000
+2025-05,Hotel Demo Playa Norte,164119000
+2025-06,Hotel Demo Playa Norte,192923000`;
 
 // ---------------------------------------------------------------------------
 // Inversión necesaria para la venta proyectada (extensión de Función 7)

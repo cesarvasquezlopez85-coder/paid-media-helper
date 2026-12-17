@@ -359,9 +359,9 @@ def list_client_accounts():
 
 def list_mcc_groups():
     """Todos los sub-MCCs bajo el MCC raíz, en CUALQUIER nivel — no solo los
-    de nivel 1 (una "marca" de hotel, ej. "Estelar Hoteles MCC"). Confirmado
+    de nivel 1 (una "marca" de hotel, ej. "Hoteles Demo MCC"). Confirmado
     contra cuentas reales: algunas marcas tienen un sub-MCC anidado adentro
-    (ej. "GHL Hoteles MCC Nuevo" vive en nivel 2, dentro de otro MCC), y si
+    (ej. un MCC de hoteles vive en nivel 2, dentro de otro MCC), y si
     solo mostramos nivel 1 esos quedan invisibles en el buscador aunque
     existan y tengan cuentas propias. No baja a las cuentas hoja acá (eso lo
     hace list_mcc_group_accounts cuando el usuario ya eligió cuál)."""
@@ -1014,7 +1014,7 @@ def fetch_search_terms(customer_id, date_from, date_to):
 def fetch_pmax_search_terms(customer_id, date_from, date_to, limit=15000):
     """Términos de búsqueda REALES de campañas Performance Max, con costo, de
     campaign_search_term_view. Confirmado contra una cuenta real (2026-11-05,
-    Estelar Alto Prado: 675 términos en 30 días): esta vista sí trae el texto
+    una cuenta real: cientos de términos en 30 días): esta vista sí trae el texto
     exacto de la búsqueda e impresiones, clics, costo y conversiones — a
     diferencia de campaign_search_term_insight (fetch_pmax_search_term_insights),
     que solo agrupa en categorías y no trae costo. Su campo `status` no existe.
@@ -3375,10 +3375,10 @@ def _signals_summary(signals):
 
 
 SIMULATED_PMAX = {
-    "1111111111": [("9101", "Estelar Hoteles - CO:es - PMAX", "https://www.estelar-demo.example/reservas", ["Evergreen"]),
-                   ("9102", "Estelar Hoteles - Eventos - PMAX", "https://www.estelar-demo.example/eventos", []),
-                   ("9103", "Estelar Hoteles - US:en - PMAX", "https://www.estelar-demo.example/en", ["Summer"])],
-    "2222222222": [("9201", "Click Clack - ES:es - PMAX", "https://www.clickclack-demo.example/", ["Base"])],
+    "1111111111": [("9101", "Hoteles Demo - CO:es - PMAX", "https://www.hoteles-demo.example/reservas", ["Evergreen"]),
+                   ("9102", "Hoteles Demo - Eventos - PMAX", "https://www.hoteles-demo.example/eventos", []),
+                   ("9103", "Hoteles Demo - US:en - PMAX", "https://www.hoteles-demo.example/en", ["Summer"])],
+    "2222222222": [("9201", "Apartamentos Demo - ES:es - PMAX", "https://www.apartamentos-demo.example/", ["Base"])],
 }
 _SIMULATED_PMAX_CREATED = {}
 
@@ -3399,10 +3399,10 @@ def simulated_pmax_campaigns(customer_id):
 def simulated_pmax_signal_source(customer_id):
     """Simulado: la cuenta 1111111111 tiene un grupo con conversiones y señales; la otra no tiene ninguno con conversiones."""
     if str(customer_id) == "1111111111":
-        return {"source": {"asset_group_id": "910101", "name": "Evergreen", "campaign_name": "Estelar Hoteles - CO:es - PMAX", "criterion": "conv30", "conversions": 42.0},
+        return {"source": {"asset_group_id": "910101", "name": "Evergreen", "campaign_name": "Hoteles Demo - CO:es - PMAX", "criterion": "conv30", "conversions": 42.0},
                 "themes": ["hotel boutique cartagena", "hotel con spa", "hoteles para parejas"], "audience": f"customers/{customer_id}/audiences/555"}
     if str(customer_id) == "2222222222":
-        return {"source": {"asset_group_id": "920101", "name": "Base", "campaign_name": "Click Clack - ES:es - PMAX", "criterion": "conv_all", "conversions": 7.0},
+        return {"source": {"asset_group_id": "920101", "name": "Base", "campaign_name": "Apartamentos Demo - ES:es - PMAX", "criterion": "conv_all", "conversions": 7.0},
                 "themes": ["hotel centro historico", "hoteles economicos"], "audience": f"customers/{customer_id}/audiences/777"}
     return {"source": None, "themes": [], "audience": ""}
 
@@ -3411,11 +3411,11 @@ def simulated_pmax_video_data(customer_id):
     """Simulado: en 1111111111 el grupo Evergreen (campaña 9101) tiene 2 videos; las otras campañas de esa cuenta los toman de la cuenta.
     La otra cuenta no tiene videos en ningún grupo."""
     if str(customer_id) == "1111111111":
-        return {"910101": {"id": "910101", "name": "Evergreen", "campaign_id": "9101", "campaign_name": "Estelar Hoteles - CO:es - PMAX", "active": True,
+        return {"910101": {"id": "910101", "name": "Evergreen", "campaign_id": "9101", "campaign_name": "Hoteles Demo - CO:es - PMAX", "active": True,
                            "conv30": 42.0, "val30": 9000.0, "conv_all": 80.0, "val_all": 17000.0,
                            "videos": [{"asset": "customers/1111111111/assets/801", "youtube_id": "dQw4w9WgXcQ"},
                                       {"asset": "customers/1111111111/assets/802", "youtube_id": "aqz-KE-bpKQ"}]},
-                "910301": {"id": "910301", "name": "Summer", "campaign_id": "9103", "campaign_name": "Estelar Hoteles - US:en - PMAX", "active": True,
+                "910301": {"id": "910301", "name": "Summer", "campaign_id": "9103", "campaign_name": "Hoteles Demo - US:en - PMAX", "active": True,
                            "conv30": 0.0, "val30": 0.0, "conv_all": 3.0, "val_all": 500.0, "videos": []}}
     return {}
 
@@ -3514,10 +3514,10 @@ def set_asset_groups_status(customer_id, items, status, validate_only=True):
 
 # Grupos de recursos de ejemplo para el modo simulado (los de siempre, activos, y algunos pausados de temporadas pasadas).
 _SIM_AG_BASE = {
-    "1111111111": [("9101", "Estelar Hoteles - CO:es - PMAX", "910101", "Evergreen", "ENABLED"), ("9101", "Estelar Hoteles - CO:es - PMAX", "910102", "Alta demanda", "ENABLED"),
-                   ("9101", "Estelar Hoteles - CO:es - PMAX", "910103", "Semana Santa", "PAUSED"),
-                   ("9102", "Estelar Hoteles - Eventos - PMAX", "910201", "Eventos", "ENABLED")],
-    "2222222222": [("9201", "Click Clack - ES:es - PMAX", "920101", "Base", "ENABLED"), ("9201", "Click Clack - ES:es - PMAX", "920102", "Verano", "PAUSED")],
+    "1111111111": [("9101", "Hoteles Demo - CO:es - PMAX", "910101", "Evergreen", "ENABLED"), ("9101", "Hoteles Demo - CO:es - PMAX", "910102", "Alta demanda", "ENABLED"),
+                   ("9101", "Hoteles Demo - CO:es - PMAX", "910103", "Semana Santa", "PAUSED"),
+                   ("9102", "Hoteles Demo - Eventos - PMAX", "910201", "Eventos", "ENABLED")],
+    "2222222222": [("9201", "Apartamentos Demo - ES:es - PMAX", "920101", "Base", "ENABLED"), ("9201", "Apartamentos Demo - ES:es - PMAX", "920102", "Verano", "PAUSED")],
 }
 _SIM_AG_STATUS = {}
 
@@ -4190,7 +4190,7 @@ def fetch_ai_max_served_combinations(customer_id, campaign_id=None, date_from=No
 
     La primera versión de esta función usaba
     ai_max_search_term_ad_combination_view en vez de esto — confirmado
-    contra una cuenta real con AI Max ya activo (Estelar Yopal, 2026-08-18)
+    contra una cuenta real con AI Max ya activo (una cuenta de hotel, 2026-08-18)
     que esa vista devuelve 0 filas: no tiene métricas propias (ver commit
     anterior) y, sin `segments.date`, tampoco parece traer datos aunque
     haya tráfico real. search_term_view sí trae impresiones/clics/costo/
@@ -4243,7 +4243,7 @@ def fetch_ai_max_served_combinations(customer_id, campaign_id=None, date_from=No
 
 # ---------------------------------------------------------------------------
 # Lo que creó IA Max — tres reportes de solo lectura, verificados contra una cuenta real con IA Max
-# activo (Estelar Yopal, 2026-10-20): recursos creados automáticamente, combinaciones término + página
+# activo (una cuenta de hotel, 2026-10-20): recursos creados automáticamente, combinaciones término + página
 # + titular, y páginas a las que mandó el tráfico (expansión de URL).
 # ---------------------------------------------------------------------------
 
@@ -4951,7 +4951,7 @@ def remove_customer_negative_criterion(customer_id, resource_name, validate_only
 # Nombres de campo verificados contra el .proto real de la API v25
 # (googleapis/googleapis en GitHub, no la documentación en developers.google.com
 # — esa es una SPA que no se puede leer sin ejecutar JS) y luego confirmados
-# contra una cuenta real (2026-08-11, Spiwak Chipichape): pedir un campo
+# contra una cuenta real (2026-08-11): pedir un campo
 # anidado de recommendation.impact por separado (ej.
 # recommendation.impact.base_metrics.cost_micros) da 400 UNRECOGNIZED_FIELD
 # — hay que pedir recommendation.impact completo (ver fetch_recommendations).
@@ -5342,23 +5342,23 @@ def fetch_keyword_forecast(customer_id, keywords, match_type, geo_resource_names
 # ---------------------------------------------------------------------------
 
 SIMULATED_ACCOUNTS = [
-    {"id": "1111111111", "name": "Estelar Hoteles (simulada)"},
-    {"id": "2222222222", "name": "Click Clack (simulada)"},
+    {"id": "1111111111", "name": "Hoteles Demo (simulada)"},
+    {"id": "2222222222", "name": "Apartamentos Demo (simulada)"},
 ]
 
 SIMULATED_AD_STRUCTURE = {
     "1111111111": {
         "structure": [
-            ("501", "Estelar Hoteles - CO:es - Search Marca", "5011", "Marca exacta", 8520000000, "https://www.estelar-demo.example/reservas"),
-            ("501", "Estelar Hoteles - CO:es - Search Marca", "5012", "Marca + hotel", 2100000000, "https://www.estelar-demo.example/reservas"),
-            ("502", "Estelar Hoteles - CO:es - Search Genérica", "5021", "Hoteles baratos", 14640000000, "https://www.estelar-demo.example/ofertas"),
-            ("503", "Estelar Hoteles - UK:en - Search Marca", "5031", "Brand exact", 1200000000, "https://www.estelar-demo.example/en/book"),
+            ("501", "Hoteles Demo - CO:es - Search Marca", "5011", "Marca exacta", 8520000000, "https://www.hoteles-demo.example/reservas"),
+            ("501", "Hoteles Demo - CO:es - Search Marca", "5012", "Marca + hotel", 2100000000, "https://www.hoteles-demo.example/reservas"),
+            ("502", "Hoteles Demo - CO:es - Search Genérica", "5021", "Hoteles baratos", 14640000000, "https://www.hoteles-demo.example/ofertas"),
+            ("503", "Hoteles Demo - UK:en - Search Marca", "5031", "Brand exact", 1200000000, "https://www.hoteles-demo.example/en/book"),
         ],
     },
     "2222222222": {
         "structure": [
-            ("601", "Click Clack - Search Marca", "6011", "Marca", 3200000000, "https://clickclack-demo.example/"),
-            ("602", "Click Clack - Search Eventos", "6021", "Eventos y reuniones", 900000000, ""),
+            ("601", "Apartamentos Demo - Search Marca", "6011", "Marca", 3200000000, "https://apartamentos-demo.example/"),
+            ("602", "Apartamentos Demo - Search Eventos", "6021", "Eventos y reuniones", 900000000, ""),
         ],
     },
 }
@@ -5411,14 +5411,14 @@ def simulated_create_responsive_search_ad(customer_id, ad_group_id, headlines, d
     }
 
 
-SIMULATED_MCC_GROUPS = [{"id": "9999999999", "name": "Estelar Hoteles MCC (simulado)"}]
+SIMULATED_MCC_GROUPS = [{"id": "9999999999", "name": "Hoteles Demo MCC (simulado)"}]
 
 SIMULATED_CAMPAIGNS = [
-    {"campaign": "Estelar Hoteles - CO:es - PMAX Corpo", "status": "ENABLED", "channel_type_raw": "performance max", "bid_strategy": "MAXIMIZE_CONVERSION_VALUE", "budget": 8500, "impressions": 412000, "clicks": 9800, "ctr": 0.0238, "avg_cpc": 1.9, "cost": 18620, "conversions": 214, "cost_per_conv": 87.0, "conv_rate": 0.0218, "conv_value": 118200, "lost_is_budget": 0.22, "lost_is_rank": 0.04, "impr_share": 0.74},
-    {"campaign": "Estelar Hoteles - CO:es - Search Marca", "status": "ENABLED", "channel_type_raw": "search", "bid_strategy": "TARGET_ROAS", "budget": 3000, "impressions": 96000, "clicks": 14200, "ctr": 0.1479, "avg_cpc": 0.6, "cost": 8520, "conversions": 305, "cost_per_conv": 27.9, "conv_rate": 0.0215, "conv_value": 156400, "lost_is_budget": 0.03, "lost_is_rank": 0.01, "impr_share": 0.96},
-    {"campaign": "Estelar Hoteles - CO:es - Search Genérica", "status": "ENABLED", "channel_type_raw": "search", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 4200, "impressions": 258000, "clicks": 6100, "ctr": 0.0236, "avg_cpc": 2.4, "cost": 14640, "conversions": 98, "cost_per_conv": 149.4, "conv_rate": 0.0161, "conv_value": 41200, "lost_is_budget": 0.31, "lost_is_rank": 0.08, "impr_share": 0.61},
-    {"campaign": "Estelar Hoteles - CO:es - Display Remarketing", "status": "ENABLED", "channel_type_raw": "display", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 900, "impressions": 640000, "clicks": 3100, "ctr": 0.0048, "avg_cpc": 0.9, "cost": 2790, "conversions": 21, "cost_per_conv": 132.9, "conv_rate": 0.0068, "conv_value": 6800, "lost_is_budget": None, "lost_is_rank": None, "impr_share": None},
-    {"campaign": "Estelar Hoteles - CO:es - Search Temporada Baja (pausada)", "status": "PAUSED", "channel_type_raw": "search", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 1500, "impressions": 41000, "clicks": 780, "ctr": 0.019, "avg_cpc": 1.1, "cost": 858, "conversions": 4, "cost_per_conv": 214.5, "conv_rate": 0.0051, "conv_value": 1900, "lost_is_budget": 0.0, "lost_is_rank": 0.35, "impr_share": 0.42},
+    {"campaign": "Hoteles Demo - CO:es - PMAX Corpo", "status": "ENABLED", "channel_type_raw": "performance max", "bid_strategy": "MAXIMIZE_CONVERSION_VALUE", "budget": 8500, "impressions": 412000, "clicks": 9800, "ctr": 0.0238, "avg_cpc": 1.9, "cost": 18620, "conversions": 214, "cost_per_conv": 87.0, "conv_rate": 0.0218, "conv_value": 118200, "lost_is_budget": 0.22, "lost_is_rank": 0.04, "impr_share": 0.74},
+    {"campaign": "Hoteles Demo - CO:es - Search Marca", "status": "ENABLED", "channel_type_raw": "search", "bid_strategy": "TARGET_ROAS", "budget": 3000, "impressions": 96000, "clicks": 14200, "ctr": 0.1479, "avg_cpc": 0.6, "cost": 8520, "conversions": 305, "cost_per_conv": 27.9, "conv_rate": 0.0215, "conv_value": 156400, "lost_is_budget": 0.03, "lost_is_rank": 0.01, "impr_share": 0.96},
+    {"campaign": "Hoteles Demo - CO:es - Search Genérica", "status": "ENABLED", "channel_type_raw": "search", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 4200, "impressions": 258000, "clicks": 6100, "ctr": 0.0236, "avg_cpc": 2.4, "cost": 14640, "conversions": 98, "cost_per_conv": 149.4, "conv_rate": 0.0161, "conv_value": 41200, "lost_is_budget": 0.31, "lost_is_rank": 0.08, "impr_share": 0.61},
+    {"campaign": "Hoteles Demo - CO:es - Display Remarketing", "status": "ENABLED", "channel_type_raw": "display", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 900, "impressions": 640000, "clicks": 3100, "ctr": 0.0048, "avg_cpc": 0.9, "cost": 2790, "conversions": 21, "cost_per_conv": 132.9, "conv_rate": 0.0068, "conv_value": 6800, "lost_is_budget": None, "lost_is_rank": None, "impr_share": None},
+    {"campaign": "Hoteles Demo - CO:es - Search Temporada Baja (pausada)", "status": "PAUSED", "channel_type_raw": "search", "bid_strategy": "MAXIMIZE_CONVERSIONS", "budget": 1500, "impressions": 41000, "clicks": 780, "ctr": 0.019, "avg_cpc": 1.1, "cost": 858, "conversions": 4, "cost_per_conv": 214.5, "conv_rate": 0.0051, "conv_value": 1900, "lost_is_budget": 0.0, "lost_is_rank": 0.35, "impr_share": 0.42},
 ]
 
 
@@ -5516,11 +5516,11 @@ def simulated_update_campaign_daily_budget(new_daily_budget, validate_only=True)
 # un campaign_id real para armar el resourceName) también se pueda probar
 # en modo simulado.
 _SIMULATED_CAMPAIGN_IDS_BY_NAME = {
-    "Estelar Hoteles - CO:es - PMAX Corpo": "1111111103",
-    "Estelar Hoteles - CO:es - Search Marca": "1111111102",
-    "Estelar Hoteles - CO:es - Search Genérica": "1111111101",
-    "Estelar Hoteles - CO:es - Display Remarketing": "1111111104",
-    "Estelar Hoteles - CO:es - Search Temporada Baja (pausada)": "1111111105",
+    "Hoteles Demo - CO:es - PMAX Corpo": "1111111103",
+    "Hoteles Demo - CO:es - Search Marca": "1111111102",
+    "Hoteles Demo - CO:es - Search Genérica": "1111111101",
+    "Hoteles Demo - CO:es - Display Remarketing": "1111111104",
+    "Hoteles Demo - CO:es - Search Temporada Baja (pausada)": "1111111105",
 }
 
 # target_roas simulado: dos campañas SÍ tienen un objetivo configurado (una
@@ -5528,8 +5528,8 @@ _SIMULATED_CAMPAIGN_IDS_BY_NAME = {
 # en la cuenta real (algunas campañas en Maximizar valor de conversión sin
 # objetivo puesto).
 _SIMULATED_TARGET_ROAS_BY_NAME = {
-    "Estelar Hoteles - CO:es - PMAX Corpo": 6.0,
-    "Estelar Hoteles - CO:es - Search Marca": 15.0,
+    "Hoteles Demo - CO:es - PMAX Corpo": 6.0,
+    "Hoteles Demo - CO:es - Search Marca": 15.0,
 }
 
 
@@ -5571,18 +5571,18 @@ def simulated_update_campaign_target_roas(campaign_id, bidding_strategy_type, ta
 # ya activo y otra sin activar todavía, para poder probar el toggle en
 # ambos sentidos sin esperar a Google.
 _SIMULATED_AI_MAX_BY_CAMPAIGN_ID = {
-    "1111111101": {"campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "enabled": False},
-    "1111111102": {"campaign_name": "Estelar Hoteles - CO:es - Search Marca", "enabled": True},
+    "1111111101": {"campaign_name": "Hoteles Demo - CO:es - Search Genérica", "enabled": False},
+    "1111111102": {"campaign_name": "Hoteles Demo - CO:es - Search Marca", "enabled": True},
 }
 
 SIMULATED_AI_MAX_SERVED = [
-    {"campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_name": "Genérico Hoteles Caribe", "search_term": "hotel barato manzanillo cartagena", "match_source": "AI_MAX_BROAD_MATCH", "impressions": 210, "clicks": 14, "cost": 22.4, "conversions": 1},
-    {"campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_name": "Genérico Hoteles Caribe", "search_term": "manzanillo del mar hospedaje", "match_source": "AI_MAX_KEYWORDLESS", "impressions": 95, "clicks": 6, "cost": 9.1, "conversions": 0},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "ad_group_name": "Marca Estelar", "search_term": "estelar hoteles reservas oficiales", "match_source": "AI_MAX_BROAD_MATCH", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
+    {"campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_name": "Genérico Hoteles Caribe", "search_term": "hotel barato playa norte cartagena", "match_source": "AI_MAX_BROAD_MATCH", "impressions": 210, "clicks": 14, "cost": 22.4, "conversions": 1},
+    {"campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_name": "Genérico Hoteles Caribe", "search_term": "playa norte del mar hospedaje", "match_source": "AI_MAX_KEYWORDLESS", "impressions": 95, "clicks": 6, "cost": 9.1, "conversions": 0},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "ad_group_name": "Marca Demo", "search_term": "hoteles demo reservas oficiales", "match_source": "AI_MAX_BROAD_MATCH", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
 ]
 
 SIMULATED_ACCOUNT_NEGATIVE_KEYWORDS = [
-    {"campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "text": "manzanillo del mar", "match_type": "EXACT"},
+    {"campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "text": "playa norte del mar", "match_type": "EXACT"},
 ]
 
 
@@ -5823,7 +5823,7 @@ def simulated_campaign_keyword_daily(campaign_id, date_from, date_to):
     camp = next((c for c in simulated_campaigns_overview() if c["campaign_id"] == str(campaign_id)), None)
     if camp is None or camp["channel_type"] != "SEARCH":
         return {"date_from": date_from, "date_to": date_to, "keywords": []}
-    texts = ["hotel estelar bogota", "hotel cerca aeropuerto", "reservar hotel centro", "hoteles baratos", "hotel con piscina",
+    texts = ["hotel demo bogota", "hotel cerca aeropuerto", "reservar hotel centro", "hoteles baratos", "hotel con piscina",
              "hotel zona rosa", "mejor hotel bogota", "hotel para negocios", "hotel familiar", "hotel desayuno incluido"]
     matches = ["BROAD", "PHRASE", "EXACT", "BROAD", "PHRASE", "EXACT", "BROAD", "PHRASE", "EXACT", "BROAD"]
     start = datetime.date.fromisoformat(date_from)
@@ -5901,7 +5901,7 @@ def simulated_campaign_insight(view, campaign_id):
             return []
         rows = []
         for i, (text, mt, qs, rel, lp, ctr, share) in enumerate([
-            ("hotel estelar bogota", "BROAD", 9, "ABOVE_AVERAGE", "ABOVE_AVERAGE", "ABOVE_AVERAGE", 0.4),
+            ("hotel demo bogota", "BROAD", 9, "ABOVE_AVERAGE", "ABOVE_AVERAGE", "ABOVE_AVERAGE", 0.4),
             ("hotel cerca aeropuerto", "PHRASE", 5, "AVERAGE", "BELOW_AVERAGE", "AVERAGE", 0.25),
             ("reservar hotel centro", "EXACT", 7, "ABOVE_AVERAGE", "AVERAGE", "AVERAGE", 0.2),
             ("hoteles baratos", "BROAD", 3, "BELOW_AVERAGE", "BELOW_AVERAGE", "BELOW_AVERAGE", 0.15)]):
@@ -5932,20 +5932,20 @@ def simulated_update_campaign_ai_max(campaign_id, enable, validate_only=True):
 
 
 SIMULATED_AI_MAX_CREATED_ASSETS = [
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "asset_id": "9001", "asset_type": "TEXT", "field_type": "HEADLINE", "text": "Reserva al mejor precio garantizado", "performance_label": "NOT_APPLICABLE", "impressions": 120, "clicks": 9, "cost": 6.3, "conversions": 1},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "asset_id": "9002", "asset_type": "TEXT", "field_type": "DESCRIPTION", "text": "Hoteles Estelar: reserva directa con beneficios exclusivos", "performance_label": "NOT_APPLICABLE", "impressions": 64, "clicks": 3, "cost": 2.1, "conversions": 0},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "asset_id": "9001", "asset_type": "TEXT", "field_type": "HEADLINE", "text": "Reserva al mejor precio garantizado", "performance_label": "NOT_APPLICABLE", "impressions": 120, "clicks": 9, "cost": 6.3, "conversions": 1},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "asset_id": "9002", "asset_type": "TEXT", "field_type": "DESCRIPTION", "text": "Hoteles Demo: reserva directa con beneficios exclusivos", "performance_label": "NOT_APPLICABLE", "impressions": 64, "clicks": 3, "cost": 2.1, "conversions": 0},
 ]
 
 SIMULATED_AI_MAX_COMBINATIONS = [
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "search_term": "estelar hoteles reservas oficiales", "landing_page": "https://www.estelar.example/es/ofertas/", "headline": "Ofertas Hoteles Estelar | Web Oficial", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "search_term": "hotel estelar cartagena", "landing_page": "https://www.estelar.example/es/", "headline": "Hotel Estelar Cartagena, Web Oficial", "impressions": 210, "clicks": 17, "cost": 11.4, "conversions": 1},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "search_term": "hotel estelar cartagena", "landing_page": "https://www.estelar.example/es/servicios/", "headline": "Servicios Hotel Estelar Cartagena", "impressions": 41, "clicks": 1, "cost": 0.7, "conversions": 0},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "search_term": "hoteles demo reservas oficiales", "landing_page": "https://www.hoteldemo.example/es/ofertas/", "headline": "Ofertas Hoteles Demo | Web Oficial", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "search_term": "hotel demo cartagena", "landing_page": "https://www.hoteldemo.example/es/", "headline": "Hotel Demo Cartagena, Web Oficial", "impressions": 210, "clicks": 17, "cost": 11.4, "conversions": 1},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "search_term": "hotel demo cartagena", "landing_page": "https://www.hoteldemo.example/es/servicios/", "headline": "Servicios Hotel Demo Cartagena", "impressions": 41, "clicks": 1, "cost": 0.7, "conversions": 0},
 ]
 
 SIMULATED_AI_MAX_LANDING_PAGES = [
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "page": "https://www.estelar.example/es/", "impressions": 520, "clicks": 41, "cost": 28.4, "conversions": 2},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "page": "https://www.estelar.example/es/ofertas/", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "page": "https://www.estelar.example/es/fotos/", "impressions": 38, "clicks": 0, "cost": 0, "conversions": 0},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "page": "https://www.hoteldemo.example/es/", "impressions": 520, "clicks": 41, "cost": 28.4, "conversions": 2},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "page": "https://www.hoteldemo.example/es/ofertas/", "impressions": 340, "clicks": 28, "cost": 19.6, "conversions": 3},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "page": "https://www.hoteldemo.example/es/fotos/", "impressions": 38, "clicks": 0, "cost": 0, "conversions": 0},
 ]
 
 
@@ -6047,16 +6047,16 @@ def simulated_remove_customer_negative_criterion(resource_name, validate_only=Tr
 
 # Términos de búsqueda de ejemplo, con su campaña — para probar el flujo de
 # Negativización (traer términos → clasificar → vista previa → subir) sin
-# esperar a Google. "manzanillo del mar" es a propósito el mismo caso de
+# esperar a Google. "playa norte del mar" es a propósito el mismo caso de
 # ambigüedad ya validado con datos reales en la Función 2 (ver roadmap.md).
 SIMULATED_SEARCH_TERMS = [
-    {"term": "hotel estelar playa manzanillo opiniones", "campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 12, "impr": 340, "cost": 28.5, "conversions": 0},
-    {"term": "manzanillo del mar cartagena", "campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 8, "impr": 210, "cost": 15.2, "conversions": 0},
-    {"term": "hotel barato manzanillo", "campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 5, "impr": 130, "cost": 9.4, "conversions": 0},
-    {"term": "estelar hoteles cartagena", "campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "ad_group_id": "2", "ad_group_name": "Marca Estelar", "clicks": 45, "impr": 980, "cost": 33.75, "conversions": 6},
-    {"term": "reservar estelar playa manzanillo", "campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "ad_group_id": "2", "ad_group_name": "Marca Estelar", "clicks": 30, "impr": 620, "cost": 21.0, "conversions": 4},
-    {"term": "trabajo camarera hotel cartagena", "campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 6, "impr": 95, "cost": 11.3, "conversions": 0},
-    {"term": "hoteles todo incluido cartagena centro", "campaign_id": "1111111101", "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 9, "impr": 180, "cost": 17.6, "conversions": 0},
+    {"term": "hotel demo playa norte opiniones", "campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 12, "impr": 340, "cost": 28.5, "conversions": 0},
+    {"term": "playa norte del mar cartagena", "campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 8, "impr": 210, "cost": 15.2, "conversions": 0},
+    {"term": "hotel barato playa norte", "campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 5, "impr": 130, "cost": 9.4, "conversions": 0},
+    {"term": "hoteles demo cartagena", "campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "ad_group_id": "2", "ad_group_name": "Marca Demo", "clicks": 45, "impr": 980, "cost": 33.75, "conversions": 6},
+    {"term": "reservar demo playa norte", "campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "ad_group_id": "2", "ad_group_name": "Marca Demo", "clicks": 30, "impr": 620, "cost": 21.0, "conversions": 4},
+    {"term": "trabajo camarera hotel cartagena", "campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 6, "impr": 95, "cost": 11.3, "conversions": 0},
+    {"term": "hoteles todo incluido cartagena centro", "campaign_id": "1111111101", "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "ad_group_id": "1", "ad_group_name": "Genérico Hoteles Caribe", "clicks": 9, "impr": 180, "cost": 17.6, "conversions": 0},
 ]
 
 
@@ -6070,18 +6070,18 @@ def simulated_search_terms():
 # competidor de bajo riesgo para poder probar el flujo de negativización
 # igual que se validó contra la cuenta real (2026-07-29).
 SIMULATED_PMAX_SEARCH_TERM_INSIGHTS = [
-    {"term": "hotel estelar corporativo bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 210, "impr": 5600, "cost": None, "conversions": 18.4, "is_category": True},
-    {"term": "hoteles para eventos empresariales bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 95, "impr": 3100, "cost": None, "conversions": 6.1, "is_category": True},
-    {"term": "hotel tequendama bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 14, "impr": 240, "cost": None, "conversions": 0, "is_category": True},
+    {"term": "hotel demo corporativo bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 210, "impr": 5600, "cost": None, "conversions": 18.4, "is_category": True},
+    {"term": "hoteles para eventos empresariales bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 95, "impr": 3100, "cost": None, "conversions": 6.1, "is_category": True},
+    {"term": "hotel tequendama bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 14, "impr": 240, "cost": None, "conversions": 0, "is_category": True},
 ]
 
 
 # Términos reales de la campaña PMax simulada (con costo), para probar la pestaña "Con IA" con Performance Max.
 SIMULATED_PMAX_SEARCH_TERMS = [
-    {"term": "hotel estelar corporativo bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 210, "impr": 5600, "cost": 310.5, "conversions": 18.4, "is_category": False, "pmax": True},
-    {"term": "airbnb bogota centro", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 40, "impr": 900, "cost": 52.0, "conversions": 0, "is_category": False, "pmax": True},
-    {"term": "empleo hotel bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 22, "impr": 410, "cost": 27.4, "conversions": 0, "is_category": False, "pmax": True},
-    {"term": "hoteles para eventos empresariales bogota", "campaign_id": "1111111103", "campaign_name": "Estelar Hoteles - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 95, "impr": 3100, "cost": 120.8, "conversions": 6.1, "is_category": False, "pmax": True},
+    {"term": "hotel demo corporativo bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 210, "impr": 5600, "cost": 310.5, "conversions": 18.4, "is_category": False, "pmax": True},
+    {"term": "airbnb bogota centro", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 40, "impr": 900, "cost": 52.0, "conversions": 0, "is_category": False, "pmax": True},
+    {"term": "empleo hotel bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 22, "impr": 410, "cost": 27.4, "conversions": 0, "is_category": False, "pmax": True},
+    {"term": "hoteles para eventos empresariales bogota", "campaign_id": "1111111103", "campaign_name": "Hoteles Demo - CO:es - PMAX Corpo", "ad_group_id": None, "ad_group_name": None, "clicks": 95, "impr": 3100, "cost": 120.8, "conversions": 6.1, "is_category": False, "pmax": True},
 ]
 
 
@@ -6098,10 +6098,10 @@ def simulated_pmax_search_term_insights():
 # search_term_view por ser no-Search, pero deben poder elegirse en el filtro
 # de campaña de Negativización igual que en una cuenta real.
 SIMULATED_ACCOUNT_CAMPAIGNS = [
-    {"id": "1111111101", "name": "Estelar Hoteles - CO:es - Search Genérica"},
-    {"id": "1111111102", "name": "Estelar Hoteles - CO:es - Search Marca"},
-    {"id": "1111111103", "name": "Estelar Hoteles - CO:es - PMAX Corpo"},
-    {"id": "1111111104", "name": "Estelar Hoteles - CO:es - Display Remarketing"},
+    {"id": "1111111101", "name": "Hoteles Demo - CO:es - Search Genérica"},
+    {"id": "1111111102", "name": "Hoteles Demo - CO:es - Search Marca"},
+    {"id": "1111111103", "name": "Hoteles Demo - CO:es - PMAX Corpo"},
+    {"id": "1111111104", "name": "Hoteles Demo - CO:es - Display Remarketing"},
 ]
 
 
@@ -6121,9 +6121,9 @@ def simulated_impression_share_daily(date_from, date_to):
     except ValueError:
         return []
     campaigns = [
-        ("Estelar Hoteles - CO:es - Search Marca", 3),
-        ("Estelar Hoteles - CO:es - Search Genérica", 5),
-        ("Estelar Hoteles - CO:es - Search Temporada Baja (pausada)", 7),
+        ("Hoteles Demo - CO:es - Search Marca", 3),
+        ("Hoteles Demo - CO:es - Search Genérica", 5),
+        ("Hoteles Demo - CO:es - Search Temporada Baja (pausada)", 7),
     ]
     rows = []
     day = start
@@ -6147,7 +6147,7 @@ def simulated_impression_share_daily(date_from, date_to):
 
 
 SIMULATED_AI_MAX_URL_EXCLUSIONS = [
-    {"campaign_id": "1111111102", "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "resource_name": "customers/1111111111/campaignCriteria/1111111102~9001", "criterion_id": "9001", "name": "Excluir (contiene): /fotos/", "mode": "contains", "value": "/fotos/", "conditions": 1},
+    {"campaign_id": "1111111102", "campaign_name": "Hoteles Demo - CO:es - Search Marca", "resource_name": "customers/1111111111/campaignCriteria/1111111102~9001", "criterion_id": "9001", "name": "Excluir (contiene): /fotos/", "mode": "contains", "value": "/fotos/", "conditions": 1},
 ]
 
 
@@ -6179,12 +6179,12 @@ def simulated_optimization_score():
 
 
 SIMULATED_RECOMMENDATIONS = [
-    {"resource_name": "sim-rec-1", "type": "CAMPAIGN_BUDGET", "type_label": _recommendation_type_label("CAMPAIGN_BUDGET"), "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "base_cost": 14640.0, "base_conversions": 98.0, "potential_cost": 18900.0, "potential_conversions": 132.0, "potential_impressions": None, "potential_clicks": None},
-    {"resource_name": "sim-rec-2", "type": "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH", "type_label": _recommendation_type_label("RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH"), "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "base_cost": None, "base_conversions": None, "potential_cost": None, "potential_conversions": None, "potential_impressions": None, "potential_clicks": None},
-    {"resource_name": "sim-rec-3", "type": "KEYWORD", "type_label": _recommendation_type_label("KEYWORD"), "campaign_name": "Estelar Hoteles - CO:es - Search Genérica", "base_cost": None, "base_conversions": None, "potential_cost": 1200.0, "potential_conversions": 9.0, "potential_impressions": 8400.0, "potential_clicks": 310.0},
+    {"resource_name": "sim-rec-1", "type": "CAMPAIGN_BUDGET", "type_label": _recommendation_type_label("CAMPAIGN_BUDGET"), "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "base_cost": 14640.0, "base_conversions": 98.0, "potential_cost": 18900.0, "potential_conversions": 132.0, "potential_impressions": None, "potential_clicks": None},
+    {"resource_name": "sim-rec-2", "type": "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH", "type_label": _recommendation_type_label("RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH"), "campaign_name": "Hoteles Demo - CO:es - Search Marca", "base_cost": None, "base_conversions": None, "potential_cost": None, "potential_conversions": None, "potential_impressions": None, "potential_clicks": None},
+    {"resource_name": "sim-rec-3", "type": "KEYWORD", "type_label": _recommendation_type_label("KEYWORD"), "campaign_name": "Hoteles Demo - CO:es - Search Genérica", "base_cost": None, "base_conversions": None, "potential_cost": 1200.0, "potential_conversions": 9.0, "potential_impressions": 8400.0, "potential_clicks": 310.0},
     {"resource_name": "sim-rec-4", "type": "MOVE_UNUSED_BUDGET", "type_label": _recommendation_type_label("MOVE_UNUSED_BUDGET"), "campaign_name": None, "base_cost": None, "base_conversions": None, "potential_cost": None, "potential_conversions": 5.0, "potential_impressions": None, "potential_clicks": None},
     {"resource_name": "sim-rec-5", "type": "CALLOUT_ASSET", "type_label": _recommendation_type_label("CALLOUT_ASSET"), "campaign_name": None, "base_cost": None, "base_conversions": None, "potential_cost": None, "potential_conversions": None, "potential_impressions": None, "potential_clicks": None},
-    {"resource_name": "sim-rec-6", "type": "SEARCH_PARTNERS_OPT_IN", "type_label": _recommendation_type_label("SEARCH_PARTNERS_OPT_IN"), "campaign_name": "Estelar Hoteles - CO:es - Search Marca", "base_cost": 8520.0, "base_conversions": 305.0, "potential_cost": 8520.0, "potential_conversions": 305.0, "potential_impressions": 6200.0, "potential_clicks": 890.0},
+    {"resource_name": "sim-rec-6", "type": "SEARCH_PARTNERS_OPT_IN", "type_label": _recommendation_type_label("SEARCH_PARTNERS_OPT_IN"), "campaign_name": "Hoteles Demo - CO:es - Search Marca", "base_cost": 8520.0, "base_conversions": 305.0, "potential_cost": 8520.0, "potential_conversions": 305.0, "potential_impressions": 6200.0, "potential_clicks": 890.0},
 ]
 
 

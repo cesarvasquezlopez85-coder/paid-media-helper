@@ -440,7 +440,7 @@ ADTEXT_LANGUAGES = {"es": "español", "en": "inglés", "pt": "portugués", "de":
 ADTEXT_BRIEF_MAX = 2000
 ADTEXT_HEAD_MAX = 30
 ADTEXT_DESC_MAX = 90
-ADTEXT_HOTEL_SAMPLE = "Hotel Estelar Mar"  # largo típico de un nombre de hotel (17): sirve solo para medir los textos con {HOTEL}
+ADTEXT_HOTEL_SAMPLE = "Hotel Demo Brisas"  # largo típico de un nombre de hotel (17): sirve solo para medir los textos con {HOTEL}
 
 ADTEXT_SYSTEM_PROMPT = (
     "Eres un redactor publicitario senior de Google Ads especializado en hoteles. Escribes los títulos y las "
