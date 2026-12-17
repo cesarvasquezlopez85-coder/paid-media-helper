@@ -1542,8 +1542,70 @@ export function summarizeByMarketAndMonth(rows) {
   return { months, markets };
 }
 
+// Año, mes (0-11) y día "de calendario" de una fecha de reserva. Las fechas que vienen de un
+// serial de Excel se crean a medianoche UTC; leídas con los métodos locales, en un huso
+// horario al oeste de UTC (Colombia, México…) caerían en el día anterior. Una fecha a
+// medianoche UTC que no es medianoche local se lee con los métodos UTC; las demás (las que
+// se crean con `new Date(año, mes, día)`) se leen con los métodos locales.
+function calendarParts(d) {
+  const utcMidnight = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0;
+  const localMidnight = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
+  if (utcMidnight && !localMidnight) return { y: d.getUTCFullYear(), m: d.getUTCMonth(), day: d.getUTCDate() };
+  return { y: d.getFullYear(), m: d.getMonth(), day: d.getDate() };
+}
+
+// Reservas por día del mes del check-in (fecha de entrada): una fila por mes de llegada y una
+// columna por día (1 a 31). Sirve para ver en qué días del mes caen más check-ins. Con
+// `dateField = "altaDate"` cuenta por la fecha en que se hizo la reserva.
+export function summarizeBookingsByDayOfMonth(rows, dateField = "entradaDate") {
+  const cellMap = new Map(); // "AAAA-MM" -> contadores de 31 días
+  const dayTotals = new Array(31).fill(0);
+  let total = 0;
+  let sinFecha = 0;
+
+  for (const r of rows) {
+    const date = r[dateField];
+    if (!date || Number.isNaN(date.getTime())) { sinFecha += 1; continue; }
+    const { y, m, day } = calendarParts(date);
+    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
+    if (!cellMap.has(key)) cellMap.set(key, new Array(31).fill(0));
+    cellMap.get(key)[day - 1] += 1;
+    dayTotals[day - 1] += 1;
+    total += 1;
+  }
+
+  const months = Array.from(cellMap.keys()).sort().map((key) => {
+    const [y, m] = key.split("-").map(Number);
+    const counts = cellMap.get(key);
+    return {
+      month: key,
+      daysInMonth: new Date(y, m, 0).getDate(), // m ya es 1-12: el día 0 del mes siguiente
+      counts,
+      total: counts.reduce((a, b) => a + b, 0),
+    };
+  });
+
+  const firstHalf = dayTotals.slice(0, 15).reduce((a, b) => a + b, 0);
+  const topDays = dayTotals
+    .map((reservas, i) => ({ day: i + 1, reservas }))
+    .filter((d) => d.reservas > 0)
+    .sort((a, b) => b.reservas - a.reservas || a.day - b.day)
+    .slice(0, 3);
+
+  return {
+    months,
+    dayTotals,
+    total,
+    sinFecha,
+    maxCell: Math.max(0, ...months.flatMap((mo) => mo.counts)),
+    maxDayTotal: Math.max(0, ...dayTotals),
+    firstHalfPct: total > 0 ? (firstHalf / total) * 100 : 0,
+    topDays,
+  };
+}
+
 // Índice = Date.getDay() (0 = domingo ... 6 = sábado).
-const WEEKDAY_LABELS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const WEEKDAY_LABELS =["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const WEEKDAY_ORDER_MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
 
 export function summarizeArrivalsByWeekday(rows) {

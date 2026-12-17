@@ -6355,6 +6355,11 @@ function renderBookReady() {
     </div>
 
     <div class="card chart-card">
+      <h3 class="dense-chart-title">Check-in por día del mes</h3>
+      ${renderBookingsByDayOfMonth(rows)}
+    </div>
+
+    <div class="card chart-card">
       <h3 class="dense-chart-title">Distribución de llegadas (%) por día de la semana</h3>
       ${renderArrivalsByWeekday(rows)}
     </div>
@@ -6622,6 +6627,63 @@ function renderArrivalsByWeekdayCompare(currentRows, previousRows) {
       </table>
     </div>
     <p style="margin:12px 0 0;font-size:11px;color:var(--color-text-muted)">% de reservas según el día de la semana de la fecha de entrada (llegada), sobre el total de reservas con fecha válida de cada periodo; debajo, el número de reservas. La fila Cambio muestra la diferencia en reservas con una flecha (▲ verde sube, ▼ roja baja) y, en pequeño, la diferencia del peso del día en puntos porcentuales (pp).</p>
+  `;
+}
+
+// Mapa de calor de los check-in (fecha de entrada) por día del mes: una fila por mes de llegada,
+// una columna por día (1 a 31) y, abajo, el total de cada día con su % sobre el total.
+function renderBookingsByDayOfMonth(rows) {
+  const d = engine.summarizeBookingsByDayOfMonth(rows);
+  if (!d.total) {
+    return `<p style="font-size:12.5px;color:var(--color-text-muted)">No hay reservas con fecha de entrada válida para graficar.</p>`;
+  }
+  const dayNumbers = Array.from({ length: 31 }, (_, i) => i + 1);
+  const headerCells = dayNumbers.map((n) => `<th>${n}</th>`).join('');
+
+  const bodyRows = d.months.map((mo) => {
+    const cells = mo.counts.map((count, i) => {
+      if (i + 1 > mo.daysInMonth) {
+        return `<td class="heatmap-cell" style="background:var(--gray-50);opacity:.45"></td>`;
+      }
+      const { bg, fg } = heatColor(count, d.maxCell);
+      const text = count > 0 ? fmtInt(count) : '0';
+      return `<td class="heatmap-cell" style="background:${bg};color:${fg}${count > 0 ? '' : ';opacity:.35'}"><div class="heatmap-cell-main">${text}</div></td>`;
+    }).join('');
+    return `
+      <tr>
+        <td class="heatmap-row-label">${escapeHtml(mo.month)}</td>
+        ${cells}
+        <td><div class="heatmap-avg-cell">${fmtInt(mo.total)}</div></td>
+      </tr>`;
+  }).join('');
+
+  const totalCells = d.dayTotals.map((count) => {
+    const { bg, fg } = heatColor(count, d.maxDayTotal);
+    return `<td class="heatmap-cell" style="background:${bg};color:${fg}"><div class="heatmap-cell-main">${fmtInt(count)}</div><div class="heatmap-cell-sub">${(count / d.total * 100).toFixed(1)}%</div></td>`;
+  }).join('');
+
+  const topDaysText = d.topDays.map((t) => t.day).join(', ');
+  const secondHalfPct = 100 - d.firstHalfPct;
+
+  return `
+    <div class="heatmap-wrap heatmap-compact">
+      <table class="heatmap-table">
+        <thead><tr><th></th>${headerCells}<th>Total</th></tr></thead>
+        <tbody>
+          ${bodyRows}
+          <tr>
+            <td class="heatmap-row-label">Total</td>
+            ${totalCells}
+            <td><div class="heatmap-avg-cell">${fmtInt(d.total)}</div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin:12px 0 0;font-size:12.5px;color:var(--color-text-heading)">
+      <span>Los días del mes con más check-ins, de mayor a menor: ${topDaysText}.</span>
+      <span>${d.firstHalfPct.toFixed(0)}% de los check-ins caen entre el día 1 y el 15 del mes y ${secondHalfPct.toFixed(0)}% entre el 16 y el 31.</span>
+    </p>
+    <p style="margin:8px 0 0;font-size:11px;color:var(--color-text-muted)"><span>Número de reservas según el día del mes de su check-in (fecha de entrada), una fila por mes de llegada. Las celdas grises son días que ese mes no tiene. La fila Total suma todos los meses y muestra el % que representa cada día.</span>${d.sinFecha > 0 ? ` <span>${fmtInt(d.sinFecha)} reserva(s) sin fecha de entrada válida quedaron fuera.</span>` : ''}</p>
   `;
 }
 

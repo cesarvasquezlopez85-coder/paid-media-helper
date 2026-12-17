@@ -538,6 +538,11 @@ main.content { flex: 1; overflow-y: auto; height: 100%; }
 .heatmap-cell { border-radius: 6px; padding: 8px 10px !important; min-width: 62px; }
 .heatmap-cell-main { font-size: 13px; font-weight: 700; line-height: 1.2; }
 .heatmap-cell-sub { font-size: 10px; opacity: .85; line-height: 1.2; }
+.heatmap-compact .heatmap-table { border-spacing: 2px; }
+.heatmap-compact .heatmap-cell { min-width: 24px; padding: 6px 0 !important; border-radius: 4px; }
+.heatmap-compact .heatmap-cell-main { font-size: 11px; }
+.heatmap-compact .heatmap-cell-sub { font-size: 8.5px; }
+.heatmap-compact .heatmap-table th { padding-left: 0; padding-right: 0; }
 .heatmap-avg-cell {
   font-weight: 700; font-size: 12.5px; color: var(--color-text-heading); background: var(--gray-50);
   border: 1px solid var(--color-border); border-radius: 6px; padding: 8px 10px;
