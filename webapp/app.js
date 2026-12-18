@@ -288,6 +288,7 @@ const state = {
   // Etiquetas de conversión: acciones de conversión de una cuenta con su ID de conversión (AW-) y su etiqueta (label); los administradores eligen una o varias cuentas cualesquiera del MCC (hasta 40) y el resto, las de su lista de Ritmo de consumo. Solo lectura; abierto a todos los usuarios.
   conversiones: {
     accountsStatus: 'idle', accounts: [], allAccounts: false, accountSearch: '', selected: [],
+    mccStatus: 'idle', mccGroups: [], mccError: null, mccId: '', mccAccountIds: null, mccAccountsStatus: 'idle', mccAccountsError: null,
     status: 'idle', error: null, results: [], failed: [], progress: { done: 0, total: 0 }, simulated: false, loadToken: 0, search: '',
   },
   // Audiencias: listas, dónde se usan y rendimiento por audiencia de una cuenta de la lista de Ritmo de consumo. Solo lectura; solo super admin.
@@ -17213,6 +17214,43 @@ function ensureConversionesLoaded() {
       render();
     })
     .catch((err) => { s.accountsStatus = 'error'; s.error = err.message || String(err); render(); });
+  // Los MCC (sub-MCC, p. ej. una cadena de hoteles) solo los lista el servidor a administradores. Si falla, la pantalla sigue sin el filtro.
+  if (s.allAccounts && s.mccStatus === 'idle') {
+    s.mccStatus = 'loading';
+    fetch('/api/google-ads/mcc-groups')
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if (!ok) throw new Error(data.error || 'Error desconocido.');
+        s.mccGroups = (data.groups || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name)));
+        s.mccStatus = 'ready';
+        render();
+      })
+      .catch((err) => { s.mccStatus = 'error'; s.mccError = err.message || String(err); render(); });
+  }
+}
+
+// Elegir un MCC deja en la lista solo sus cuentas (y quita las marcas que quedaron fuera). '' = todos.
+function convPickMcc(id) {
+  const s = state.conversiones;
+  s.mccId = id; s.mccAccountIds = null; s.mccAccountsStatus = 'idle'; s.mccAccountsError = null;
+  if (!id) { render(); return; }
+  s.mccAccountsStatus = 'loading';
+  render();
+  fetch(`/api/google-ads/mcc-group-accounts?group_customer_id=${encodeURIComponent(id)}`)
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.error || 'Error desconocido.');
+      if (s.mccId !== id) return;
+      s.mccAccountIds = new Set((data.accounts || []).map((a) => String(a.id)));
+      s.mccAccountsStatus = 'ready';
+      s.selected = s.selected.filter((x) => s.mccAccountIds.has(x));
+      render();
+    })
+    .catch((err) => {
+      if (s.mccId !== id) return;
+      s.mccId = ''; s.mccAccountIds = null; s.mccAccountsStatus = 'error'; s.mccAccountsError = err.message || String(err);
+      render();
+    });
 }
 
 // Lee las cuentas marcadas (hasta CONV_PARALLEL a la vez). Una cuenta que falla no tumba a las demás: queda en `failed`.
@@ -17254,12 +17292,13 @@ async function loadConversiones() {
   render();
 }
 
-// Cuentas del selector filtradas por el buscador (nombre o ID).
+// Cuentas del selector: las del MCC elegido (si hay) filtradas por el buscador (nombre o ID).
 function convVisibleAccounts() {
   const s = state.conversiones;
+  const pool = s.mccId && s.mccAccountIds ? s.accounts.filter((a) => s.mccAccountIds.has(a.customer_id)) : s.accounts;
   const q = s.accountSearch.trim().toLowerCase();
-  if (!q) return s.accounts;
-  return s.accounts.filter((a) => `${a.account_name || ''} ${a.customer_id}`.toLowerCase().includes(q));
+  if (!q) return pool;
+  return pool.filter((a) => `${a.account_name || ''} ${a.customer_id}`.toLowerCase().includes(q));
 }
 
 // Una fila por acción de conversión de todas las cuentas leídas, con los datos de su cuenta.
@@ -17302,17 +17341,37 @@ function renderConversionesPage() {
     ? `<p class="field-hint" style="max-width:420px">Todas las cuentas del MCC. Solo las acciones de <strong>sitio web</strong> tienen etiqueta; las importadas, las llamadas y las de apps o GA4 salen sin ella.</p>`
     : `<p class="field-hint" style="max-width:420px">Cuentas de tu lista de <strong>Ritmo de consumo</strong>. Solo las acciones de <strong>sitio web</strong> tienen etiqueta; las importadas, las llamadas y las de apps o GA4 salen sin ella.</p>`;
   const busy = s.status === 'loading';
+  const mccLoading = s.mccAccountsStatus === 'loading';
+  let mccField = '';
+  if (s.allAccounts) {
+    const note = s.mccStatus === 'error' ? `<p class="footnote" style="margin:6px 0 0">No se pudieron leer los MCC: ${escapeHtml(s.mccError)}</p>`
+      : s.mccAccountsStatus === 'error' ? `<p class="footnote" style="margin:6px 0 0">No se pudieron leer las cuentas de ese MCC: ${escapeHtml(s.mccAccountsError)}</p>`
+      : mccLoading ? '<p class="footnote" style="margin:6px 0 0">Leyendo las cuentas del MCC…</p>'
+      : s.mccId && s.mccAccountIds ? `<p class="footnote" style="margin:6px 0 0">${s.mccAccountIds.size} cuenta${s.mccAccountIds.size === 1 ? '' : 's'} en este MCC</p>` : '';
+    mccField = s.mccStatus === 'loading'
+      ? '<div class="field"><label>MCC</label><p class="footnote" style="margin:6px 0 0">Cargando agrupaciones del MCC…</p></div>'
+      : s.mccStatus === 'error' ? `<div class="field"><label>MCC</label>${note}</div>`
+      : `<div class="field"><label>MCC</label>
+          <select id="conv-mcc" style="width:380px" ${mccLoading ? 'disabled' : ''}>
+            <option value="" ${s.mccId ? '' : 'selected'}>Todos los MCC (${s.accounts.length} cuentas)</option>
+            ${s.mccGroups.map((g) => `<option value="${escapeHtml(g.id)}" ${s.mccId === g.id ? 'selected' : ''}>${escapeHtml(g.name || g.id)} (${escapeHtml(g.id)})</option>`).join('')}
+          </select>${note}
+        </div>`;
+  }
   const controls = `
     <div class="card control-panel align-end">
+      <div style="display:flex;flex-direction:column;gap:12px">
+      ${mccField}
       <div class="field" style="min-width:380px">
         <label>Cuentas</label>
         <input type="text" id="conv-account-search" placeholder="Buscar por nombre o ID…" value="${escapeHtml(s.accountSearch)}" style="width:380px" ${s.accountsStatus === 'ready' ? '' : 'disabled'} />
-        <div id="conv-acct-list" style="width:380px;max-height:230px;overflow:auto;border:1px solid var(--gray-200);border-radius:8px;padding:6px 12px;margin-top:6px;background:var(--white)">${s.accountsStatus === 'ready' ? list : '<p class="footnote" style="margin:6px 0">…</p>'}</div>
+        <div id="conv-acct-list" style="width:380px;max-height:230px;overflow:auto;border:1px solid var(--gray-200);border-radius:8px;padding:6px 12px;margin-top:6px;background:var(--white)">${s.accountsStatus === 'ready' && !mccLoading ? list : '<p class="footnote" style="margin:6px 0">…</p>'}</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
           <button class="btn-outline xs" data-action="conv-acct-all" ${canMarkAll ? '' : 'disabled'} title="${canMarkAll ? '' : `Se pueden marcar todas solo cuando hay ${CONV_MAX_ACCOUNTS} o menos a la vista`}">Marcar las ${matches.length} a la vista</button>
           <button class="btn-outline xs" data-action="conv-acct-none" ${s.selected.length ? '' : 'disabled'}>Quitar marcas</button>
           <span class="footnote">${s.selected.length} marcada${s.selected.length === 1 ? '' : 's'} · máximo ${CONV_MAX_ACCOUNTS} por consulta</span>${matches.length > shown.length ? `<span class="footnote"> · mostrando ${shown.length} de ${matches.length}, afina la búsqueda</span>` : ''}
         </div>
+      </div>
       </div>
       <button class="btn-accent" data-action="conv-load" ${busy || !s.selected.length || s.selected.length > CONV_MAX_ACCOUNTS ? 'disabled' : ''}>Consultar</button>
       ${hint}
@@ -20746,6 +20805,7 @@ function bindEvents() {
   [['cf-user', 'user'], ['cf-client', 'client'], ['cf-resource', 'resource'], ['cf-operation', 'operation'], ['cf-campaign', 'campaign']].forEach(([id, key]) => {
     camOn(id, 'change', (e) => { state.cambios.filters[key] = e.target.value; state.cambios.limit = CAMBIOS_PAGE_SIZE; render(); });
   });
+  camOn('conv-mcc', 'change', (e) => convPickMcc(e.target.value));
   camOn('conv-account-search', 'input', (e) => { state.conversiones.accountSearch = e.target.value; render(); hotelRefocus('conv-account-search'); });
   document.querySelectorAll('[data-conv-acct]').forEach((box) => {
     box.addEventListener('change', (e) => {
