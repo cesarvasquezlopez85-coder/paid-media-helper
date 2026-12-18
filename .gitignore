@@ -8,3 +8,6 @@ __pycache__/
 # Datos reales de cliente (repo es público) — quedan solo en disco local
 OUTPUTS/plataforma-google-ads/Negativos_*.xlsx
 negativos_candidatos.csv
+
+# Presentación con nombres reales de clientes (la versión «_limpia» sí puede subirse)
+OUTPUTS/plataforma-google-ads/Presentacion_al_equipo_Paid_Media_Helper_dic2026.pptx
