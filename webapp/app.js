@@ -479,6 +479,8 @@ const state = {
     campaignsModal: {
       customerId: null, accountName: null, highlightId: null, // highlightId: campaña a resaltar (viene del detalle de Campañas)
       status: 'idle', rows: null, error: null, simulated: false,
+      // Gasto diario del mes y ajustes de presupuesto de la cuenta, para la gráfica de arriba de la tabla (se trae aparte: si falla, la tabla sigue).
+      spend: { status: 'idle', days: [], changes: [], errors: {}, error: null, currency: '' },
       adjust: {
         budgetResourceName: null, newBudget: '',
         status: 'idle', preview: null, result: null, error: null,
@@ -1758,6 +1760,7 @@ function mountCharts() {
   else if (state.page === 'keywordplanner') mountKeywordPlannerCharts();
   else if (state.page === 'campanas') { mountCampanaCharts(); mountCampanaKwCharts(); mountCampanaChannelsChart(); }
   else if (state.page === 'audiencias') mountAudienciasCharts();
+  else if (state.page === 'pacing') mountPacingSpendChart();
 }
 
 function mountRendCharts() {
@@ -14113,9 +14116,23 @@ function openPacingCampaignsModal(customerId, accountName, highlightId) {
   const cm = state.pacing.campaignsModal;
   cm.customerId = customerId; cm.accountName = accountName; cm.highlightId = highlightId || null;
   cm.status = 'loading'; cm.rows = null; cm.error = null;
+  cm.spend = { status: 'loading', days: [], changes: [], errors: {}, error: null, currency: '' };
   cm.adjust = { budgetResourceName: null, newBudget: '', status: 'idle', preview: null, result: null, error: null };
   cm.revealedRoasIds = new Set();
   render();
+  fetch(`/api/google-ads/pacing/account-spend-daily?customer_id=${encodeURIComponent(customerId)}`)
+    .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok) throw new Error(data.error || 'Error desconocido.');
+      if (cm.customerId !== customerId) return; // se cerró o se abrió otra cuenta mientras tanto
+      cm.spend = { status: 'ready', days: data.days || [], changes: data.changes || [], errors: data.errors || {}, error: null, currency: data.currency || '' };
+      render();
+    })
+    .catch((err) => {
+      if (cm.customerId !== customerId) return;
+      cm.spend = { status: 'error', days: [], changes: [], errors: {}, error: err.message || String(err), currency: '' };
+      render();
+    });
   fetch(`/api/google-ads/pacing/account-campaigns?customer_id=${encodeURIComponent(customerId)}`)
     .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
     .then(({ ok, data }) => {
@@ -14136,6 +14153,7 @@ function openPacingCampaignsModal(customerId, accountName, highlightId) {
 function closePacingCampaignsModal() {
   const cm = state.pacing.campaignsModal;
   cm.customerId = null; cm.accountName = null; cm.highlightId = null; cm.status = 'idle'; cm.rows = null; cm.error = null;
+  cm.spend = { status: 'idle', days: [], changes: [], errors: {}, error: null, currency: '' };
   render();
 }
 
@@ -14187,6 +14205,11 @@ function adjustPacingCampaignBudget(preview) {
       } else {
         adj.status = 'done';
         adj.result = { newBudget, campaignName: row.campaign_name };
+        if (cm.spend && cm.spend.status === 'ready' && row.daily_budget != null && Math.abs(row.daily_budget - newBudget) > 0.005) {
+          const now = new Date();
+          const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          cm.spend.changes.push({ date: iso, when: `${iso} ${now.toTimeString().slice(0, 8)}`, user: currentUser.username || '', client: 'GOOGLE_ADS_API', old: row.daily_budget, new: newBudget, campaign_id: row.campaign_id, budget_resource_name: row.budget_resource_name, local: true });
+        }
         row.daily_budget = newBudget; // refleja el nuevo valor en la tabla sin tener que volver a traer todo
       }
       render();
@@ -14282,6 +14305,119 @@ function pacingCampaignRowHtml(row) {
     </tr>`;
 }
 
+// Nombre de la campaña de un ajuste de presupuesto: por su id de campaña, si no por el presupuesto, si no el id del presupuesto.
+function pacingChangeCampaignName(ch) {
+  const rows = state.pacing.campaignsModal.rows || [];
+  const hit = rows.find((r) => (ch.campaign_id && r.campaign_id === ch.campaign_id) || (ch.budget_resource_name && r.budget_resource_name === ch.budget_resource_name));
+  if (hit) return hit.campaign_name;
+  const id = (ch.budget_resource_name || '').split('/').pop();
+  return id ? `Presupuesto ${id}` : 'Presupuesto';
+}
+
+// Ajustes de presupuesto agrupados por día (fecha ISO -> lista), para los marcadores y el detalle al pasar el cursor.
+function pacingChangesByDay(changes) {
+  const out = {};
+  (changes || []).forEach((ch) => { (out[ch.date] = out[ch.date] || []).push(ch); });
+  return out;
+}
+
+function pacingAdjustLine(ch, currency) {
+  const money = (v) => withMoneyCurrency(currency, () => fmtMoney(v));
+  const pct = ch.old > 0 ? ` (${ch.new >= ch.old ? '+' : ''}${Math.round((ch.new / ch.old - 1) * 100)}%)` : '';
+  return `${pacingChangeCampaignName(ch)}: ${money(ch.old)} → ${money(ch.new)}${pct}`;
+}
+
+function renderPacingSpendBlock() {
+  const cm = state.pacing.campaignsModal;
+  const sp = cm.spend;
+  if (!sp || sp.status === 'idle') return '';
+  if (sp.status === 'loading') return `<div class="field-hint" style="margin:0 0 14px">Trayendo el consumo diario…</div>`;
+  if (sp.status === 'error') return `<div class="error-panel" style="margin-bottom:14px"><span>No se pudo traer el consumo diario:</span> ${escapeHtml(sp.error)}</div>`;
+  if (!sp.days.length) return '';
+  const money = (v) => withMoneyCurrency(sp.currency || cm.currency, () => fmtMoney(v));
+  const total = sp.days.reduce((a, d) => a + d.cost, 0);
+  const changes = [...sp.changes].sort((a, b) => a.when.localeCompare(b.when));
+  const list = changes.length
+    ? `<ul style="margin:8px 0 0 18px;padding:0">${changes.map((ch) => `<li class="footnote" style="margin:2px 0"><strong>${escapeHtml(ch.date.slice(8))}/${escapeHtml(ch.date.slice(5, 7))}</strong> · ${escapeHtml(pacingAdjustLine(ch, sp.currency || cm.currency))} · ${ch.user ? escapeHtml(ch.user) : '<span>Google (sin usuario)</span>'}${ch.client ? ` · ${escapeHtml(changeClientText(ch.client))}` : ''}${ch.local ? ' · <em><span>recién hecho desde aquí</span></em>' : ''}</li>`).join('')}</ul>`
+    : `<p class="footnote" style="margin:8px 0 0">${sp.errors && sp.errors.changes ? `<span>No se pudieron leer los ajustes de presupuesto:</span> ${escapeHtml(sp.errors.changes)}` : '<span>No hubo ajustes de presupuesto diario este mes.</span>'}</p>`;
+  return `
+    <div class="card" style="padding:14px 16px;margin:0 0 16px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+        <h4 style="margin:0;font-size:14px">Consumo diario del mes</h4>
+        <span class="footnote" style="margin:0"><span>Gasto de la cuenta a la fecha:</span> <strong>${escapeHtml(money(total))}</strong> · <span style="color:var(--rb-orange-500,#ff9800)">▼</span> <span>día con ajuste de presupuesto</span></span>
+      </div>
+      <div style="position:relative;height:230px;margin-top:8px"><canvas id="pacing-spend-chart" role="img" aria-label="Consumo diario del mes con los días de ajuste de presupuesto"></canvas></div>
+      <p class="footnote" style="margin:6px 0 0">El gasto de hoy (barra más clara) puede estar incompleto. Pasa el cursor por una barra para ver el gasto del día y los ajustes que se hicieron.</p>
+      ${list}
+    </div>`;
+}
+
+function mountPacingSpendChart() {
+  const cm = state.pacing.campaignsModal;
+  const sp = cm.spend;
+  if (!cm.customerId || cm.status !== 'ready' || !sp || sp.status !== 'ready' || !sp.days.length || !window.Chart) return;
+  const canvas = document.getElementById('pacing-spend-chart');
+  if (!canvas) return;
+  const cur = sp.currency || cm.currency;
+  const byDay = pacingChangesByDay(sp.changes);
+  const labels = sp.days.map((d) => String(Number(d.date.slice(8))));
+  const money = (v) => withMoneyCurrency(cur, () => fmtMoney(v));
+  const teal = cssVar('--rb-teal-500') || '#03a694';
+  const orange = cssVar('--rb-orange-500') || '#ff9800';
+  const grid = cssVar('--color-border') || '#e5e7eb';
+  const muted = cssVar('--color-text-muted') || '#666';
+  const last = sp.days.length - 1;
+  // Triángulo y línea punteada en los días con ajuste de presupuesto.
+  const marker = {
+    id: 'budgetAdjustMarkers',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea, scales } = chart;
+      ctx.save();
+      sp.days.forEach((d, i) => {
+        if (!byDay[d.date]) return;
+        const px = scales.x.getPixelForValue(i);
+        ctx.strokeStyle = orange; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(px, chartArea.top + 8); ctx.lineTo(px, chartArea.bottom); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.fillStyle = orange;
+        ctx.beginPath(); ctx.moveTo(px - 6, chartArea.top); ctx.lineTo(px + 6, chartArea.top); ctx.lineTo(px, chartArea.top + 9); ctx.closePath(); ctx.fill();
+      });
+      ctx.restore();
+    },
+  };
+  chartRegistry['pacing-spend-chart'] = new window.Chart(canvas.getContext('2d'), {
+    type: 'bar',
+    data: { labels, datasets: [{
+      label: t('Gasto diario'), data: sp.days.map((d) => d.cost), borderRadius: 3,
+      backgroundColor: sp.days.map((d, i) => (i === last ? teal + '66' : teal)),
+    }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 12 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: cssVar('--navy-900') || '#0f172a', padding: 8, cornerRadius: 6,
+          callbacks: {
+            title: (items) => { const d = sp.days[items[0].dataIndex]; return d ? d.date : ''; },
+            label: (item) => `${t('Gasto diario')}: ${money(item.parsed.y)}${item.dataIndex === last ? ` (${t('hoy, parcial')})` : ''}`,
+            afterBody: (items) => {
+              const d = sp.days[items[0].dataIndex];
+              const ch = d ? byDay[d.date] : null;
+              return ch ? [t('Ajustes de presupuesto:'), ...ch.map((c) => '• ' + pacingAdjustLine(c, cur))] : [];
+            },
+          },
+        },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: muted, font: { size: 10 }, maxTicksLimit: 31 } },
+        y: { beginAtZero: true, grid: { color: grid }, ticks: { color: muted, font: { size: 10 }, callback: (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1) + 'k' : v) } },
+      },
+    },
+    plugins: [marker],
+  });
+}
+
 function renderPacingCampaignsModal() {
   return withMoneyCurrency(state.pacing.campaignsModal.currency, () => renderPacingCampaignsModalBody());
 }
@@ -14297,7 +14433,7 @@ function renderPacingCampaignsModalBody() {
     body = `<div class="error-panel">${escapeHtml(cm.error)}</div>`;
   } else if (cm.status === 'ready') {
     if (!cm.rows || !cm.rows.length) {
-      body = `<div class="ok-panel">Sin campañas activas para esta cuenta.</div>`;
+      body = `${renderPacingSpendBlock()}<div class="ok-panel">Sin campañas activas para esta cuenta.</div>`;
     } else {
       const rowsHtml = cm.rows.map((r) => pacingCampaignRowHtml(r)).join('');
       // Totales de la cuenta. El CTR, el costo/conv y el CPA % se recalculan con los totales (no se promedian) y el
@@ -14328,6 +14464,7 @@ function renderPacingCampaignsModalBody() {
       </tr>`;
       body = `
         ${cm.simulated ? `<div class="ok-panel" style="margin-bottom:12px"><strong>Modo simulado.</strong> Datos de ejemplo, no de una cuenta real.</div>` : ''}
+        ${renderPacingSpendBlock()}
         ${cm.highlightId && !cm.rows.some((r) => r.campaign_id === cm.highlightId) ? `<div class="error-panel" style="margin-bottom:12px">La campaña que venías viendo no aparece aquí: esta lista solo trae campañas activas.</div>` : (cm.highlightId ? `<p class="field-hint" style="margin:0 0 12px">La campaña que venías viendo está resaltada.</p>` : '')}
         <div class="table-scroll sticky-head" style="max-height:calc(85vh - 190px);min-height:0">
           <table>

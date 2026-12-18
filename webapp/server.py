@@ -1719,6 +1719,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_pacing_mcc_groups()
             return
 
+        if path == "/api/google-ads/pacing/account-spend-daily":
+            if not self._require_auth_json():
+                return
+            self._handle_pacing_account_spend_daily(parse_qs(parsed.query))
+            return
+
         if path == "/api/google-ads/pacing/account-campaigns":
             if not self._require_auth_json():
                 return
@@ -3600,6 +3606,28 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             rows = google_ads_client.fetch_account_campaigns_budget(customer_id)
             self._send_json(200, {"rows": rows, "simulated": False, "currency": google_ads_client.fetch_customer_currency(customer_id)})
+        except Exception as e:  # noqa: BLE001
+            self._send_google_ads_error(e)
+
+    def _handle_pacing_account_spend_daily(self, query):
+        # Gasto diario del mes en curso y ajustes de presupuesto de una cuenta, para la gráfica de la ventana de campañas. Solo lectura.
+        user = self._get_current_user()
+        if not user:
+            self._send_json(401, {"error": "No autenticado."})
+            return
+        customer_id = (query.get("customer_id") or [""])[0].strip()
+        if not customer_id.isdigit():
+            self._send_json(400, {"error": "Falta o es inválido el parámetro customer_id."})
+            return
+        if not google_ads_client.is_configured():
+            self._send_json(200, {**google_ads_client.simulated_account_spend_daily(customer_id), "simulated": True, "currency": "USD"})
+            return
+        if not self._user_can_access_account(user, customer_id):
+            self._send_json(403, {"error": "No tienes acceso a esta cuenta de Google Ads."})
+            return
+        try:
+            data = google_ads_client.fetch_account_spend_daily(customer_id)
+            self._send_json(200, {**data, "simulated": False, "currency": google_ads_client.fetch_customer_currency(customer_id)})
         except Exception as e:  # noqa: BLE001
             self._send_google_ads_error(e)
 

@@ -777,6 +777,58 @@ def _is_ended_experiment(campaign):
     return campaign.get("experimentType") == "EXPERIMENT" and campaign.get("servingStatus") == "ENDED"
 
 
+def fetch_account_spend_daily(customer_id):
+    """Gasto diario de la cuenta en el mes en curso (hasta hoy) y los ajustes de presupuesto diario de ese mes, para la
+    gráfica de la ventana de campañas de Ritmo de consumo. Solo lectura. El gasto es el de toda la cuenta (todas las
+    campañas, activas o no). Los ajustes salen de change_event (CAMPAIGN_BUDGET, UPDATE, solo cuando cambió el importe);
+    Google solo guarda 30 días, así que a final de mes los primeros días pueden no tener ajustes. Si los cambios fallan, la
+    gráfica sigue con el gasto y `errors.changes` lo explica."""
+    today = datetime.date.today()
+    month_start = today.replace(day=1)
+    rows = _search(customer_id, f"""
+        SELECT segments.date, metrics.cost_micros
+        FROM customer
+        WHERE segments.date BETWEEN '{month_start.isoformat()}' AND '{today.isoformat()}'
+        ORDER BY segments.date
+    """)
+    by_day = {}
+    for r in rows:
+        d = r.get("segments", {}).get("date")
+        if d:
+            by_day[d] = by_day.get(d, 0.0) + (_micros_to_units(_int_or_none(r.get("metrics", {}).get("costMicros"))) or 0.0)
+    days = []
+    cur = month_start
+    while cur <= today:
+        days.append({"date": cur.isoformat(), "cost": round(by_day.get(cur.isoformat(), 0.0), 2)})
+        cur += datetime.timedelta(days=1)
+    changes, errors = [], {}
+    try:
+        span = min(30, (today - month_start).days + 1)
+        events = _search_change_events(
+            customer_id,
+            """change_event.change_date_time, change_event.user_email, change_event.client_type,
+               change_event.change_resource_type, change_event.resource_change_operation, change_event.changed_fields,
+               change_event.change_resource_name, change_event.campaign, change_event.old_resource, change_event.new_resource""",
+            "AND change_event.change_resource_type = 'CAMPAIGN_BUDGET' AND change_event.resource_change_operation = 'UPDATE'",
+            span, 500)
+        for r in events:
+            e = r.get("changeEvent", {})
+            row = _change_row(e)
+            amount = next((i for i in row["items"] if i["label"] == "Presupuesto diario" and i["kind"] == "money"), None)
+            if not amount or row["date"] < month_start.isoformat():
+                continue  # otros cambios del presupuesto (nombre, forma de entrega…) no son un ajuste de importe
+            changes.append({
+                "date": row["date"], "when": row["when"], "user": row["user"], "client": row["client"],
+                "old": amount["old"], "new": amount["new"],
+                "campaign_id": _id_from_resource(e.get("campaign")),
+                "budget_resource_name": e.get("changeResourceName") or "",
+            })
+        changes.sort(key=lambda c: c["when"])
+    except RuntimeError as e:
+        errors["changes"] = " ".join(str(e).split())[:300]
+    return {"days": days, "changes": changes, "errors": errors}
+
+
 def fetch_account_campaigns_budget(customer_id):
     """Campañas ACTIVAS de la cuenta con sus KPIs principales del mes en
     curso y su presupuesto diario — para poder ajustarlo directo desde
@@ -5557,6 +5609,30 @@ def simulated_account_campaigns_budget(customer_id):
         })
     out.sort(key=lambda r: r["cost"], reverse=True)
     return out
+
+
+def simulated_account_spend_daily(customer_id):
+    """Gasto diario y ajustes de presupuesto de ejemplo para la gráfica de Ritmo de consumo (la API no está configurada)."""
+    today = datetime.date.today()
+    month_start = today.replace(day=1)
+    rows = simulated_account_campaigns_budget(customer_id)
+    total = sum(r["cost"] for r in rows) or 1000.0
+    n = (today - month_start).days + 1
+    days = []
+    for i in range(n):
+        d = month_start + datetime.timedelta(days=i)
+        weight = 0.8 + 0.4 * (((i * 7) % 10) / 10.0) + (0.15 if d.weekday() >= 4 else 0.0)  # fines de semana algo más altos
+        days.append({"date": d.isoformat(), "cost": round(total / n * weight, 2)})
+    changes = []
+    for k, day_back in enumerate((max(n - 2, 0), max(n // 2, 0))):
+        if k >= len(rows):
+            break
+        d = month_start + datetime.timedelta(days=day_back)
+        changes.append({"date": d.isoformat(), "when": d.isoformat() + " 10:15:00", "user": "ejemplo@agencia.com",
+                        "client": "GOOGLE_ADS_WEB_CLIENT", "old": rows[k]["daily_budget"], "new": round(rows[k]["daily_budget"] * 1.2, 2),
+                        "campaign_id": rows[k]["campaign_id"], "budget_resource_name": rows[k]["budget_resource_name"]})
+    changes.sort(key=lambda c: c["when"])
+    return {"days": days, "changes": changes, "errors": {}}
 
 
 def simulated_update_campaign_daily_budget(new_daily_budget, validate_only=True):
